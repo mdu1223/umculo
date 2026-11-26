@@ -501,6 +501,18 @@ def mine():
     return {"playlists": [{"id": c["id"], "name": c["name"], "tracks": c["tracks"]} for c in cards]}
 
 
+def may_see(path, u):
+    """Is this file in one of the libraries this person may see? (The download index spans every library.)"""
+    if not core.builtin():                          # Navidrome keeps its own libraries; nothing to check here
+        return True
+    srv = core.server
+    roots = [r for r in srv.db.q("SELECT id, path FROM library") if r["path"] and core.within(path, r["path"])]
+    if not roots:
+        return False
+    lib = max(roots, key=lambda r: len(os.path.realpath(r["path"])))["id"]     # the innermost library holds it
+    return lib in srv.libs(u)
+
+
 def lib_file(s, u):
     """The library file for this song, or ""."""
     srv = core.server
@@ -509,7 +521,7 @@ def lib_file(s, u):
         return r["path"] if r else ""
     a, t = s.get("artist") or "", s.get("title") or ""
     hit = core.index_get(a, t)
-    if hit:
+    if hit and may_see(hit["path"], u):
         return hit["path"]
     tgt = core.make_target(a, t)
     for x in core.nd_search(f"{a} {t}")[:10]:

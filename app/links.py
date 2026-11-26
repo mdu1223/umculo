@@ -979,6 +979,8 @@ def delete_library_mix(b):
     path = r["path"]
     if not core.within(path, core.CONFIG["mixes"]):
         raise PermissionError("Only mixes can be deleted here")
+    if not any(core.within(path, root) for root in core.users.roots_for(core.users.current())):
+        raise PermissionError("Only your own music can be deleted")       # separate libraries: a shared mix isn't yours
     with LOCK:
         ids = [f["id"] for f in FINDS.values() if f.get("file") == path and core.users.mine(f)]
     for fid in ids:

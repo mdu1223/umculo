@@ -50,6 +50,18 @@ web("/api/connectors/action", {"id": "server", "action": "scan"}); wait_scan()
 check(songs("jess", "jesspw1") == ["Tyla - Water"] or songs("jess", "jesspw1") == ["Water"], f"she sees her own {songs('jess', 'jesspw1')}")
 web(f"/api/users/{jid}", {"share_all": True}); wait_scan()
 check(len(songs("jess", "jesspw1")) == len(mine) + 1, "All of my music on: yours + hers")
+# a mix of yours she can see (All of my music) isn't hers to delete, nor to add to her playlists from the download index
+MIX = S + "/data/Music/meta_podcasts/Boss Show/Boss Mix 1.mp3"; os.makedirs(os.path.dirname(MIX), exist_ok=True)
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=4", "-c:a", "libmp3lame", "-b:a", "128k",
+                "-metadata", "title=Boss Mix 1", "-metadata", "artist=Boss Show", MIX], check=True)
+web("/api/connectors/action", {"id": "server", "action": "scan"}); wait_scan()
+mixhit = [x for x in local(sub("search3", "jess", "jesspw1", query="Boss Mix", songCount=5)["searchResult3"].get("song")) if "Boss Mix" in x["title"]]
+check(mixhit, "she sees your mix")
+web(f"/api/users/{jid}", {"perms": {"delete": True}})
+c, r = web("/api/mixlib/delete", {"nd_id": mixhit[0]["id"]}, op=J, code=True)
+check(c == 403 and os.path.exists(MIX), f"she can't delete your mix {c} {r}")
+web(f"/api/users/{jid}", {"perms": {"delete": False}})
+os.remove(MIX); web("/api/connectors/action", {"id": "server", "action": "scan"}); wait_scan()
 web(f"/api/users/{jid}", {"share_all": False}); wait_scan()
 check(len(songs("jess", "jesspw1")) == 1, "All of my music off again")
 check(web("/api/users")["house"] == "separate", "house saved")

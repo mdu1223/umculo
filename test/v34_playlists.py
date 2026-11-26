@@ -55,5 +55,24 @@ check(lk2.get("ok") and lk2.get("getting") and lk2.get("id", "")[:1] in ("d", "k
 check(lk2.get("id") in web("/api/likes").get("liked", []), "and it shows as liked (even an unreleased edit known only by name)")
 web("/api/like", "POST", {"artist": "Kwesta", "title": "Ngud", "value": 0})
 check(("n" + ngud) not in web("/api/likes").get("liked", []), "unliked")
+# separate libraries: a member can't put your files in her playlist by naming them (the download index spans every library)
+web("/api/pl/add", "POST", {"pl": r["id"], "songs": [{"artist": "Freak SA", "title": "Ride"}]})
+for _ in range(90):
+    if any("Ride" in l for l in lines("Late Night")): break
+    time.sleep(0.5)
+check(any("Ride" in l for l in lines("Late Night")), f"a song you didn't have arrives {lines('Late Night')}")
+import http.cookiejar
+A, J = (urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())) for _ in range(2))
+def as_(op, path, body):
+    rq = urllib.request.Request(B + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with op.open(rq, timeout=60) as r: return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e: return {**json.loads(e.read() or b"{}"), "_code": e.code}
+as_(A, "/api/setup", {"username": "boss", "password": "bosspass", "name": "Boss"})
+as_(A, "/api/users", {"mode": "separate", "name": "Jess", "username": "jess", "password": "jesspw1", "preset": "listen"})
+as_(A, "/api/users/house", {"mode": "separate"})
+as_(J, "/api/login", {"username": "jess", "password": "jesspw1"})
+mj = as_(J, "/api/pl/add", {"name": "Hers", "songs": [{"artist": "Freak SA", "title": "Ride"}]})
+check(mj.get("added") == 0 and mj.get("skipped") == 1, f"a member can't add a song from your library {mj}")
 print(("V34 OK %d" % n) if not bad else ("V34 FAILED %d/%d" % (len(bad), n)))
 sys.exit(1 if bad else 0)
