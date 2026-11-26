@@ -96,6 +96,8 @@ def star_arrivals(u):
     changed = False
     for k, x in todo:
         hit = core.index_get(x["artist"], x["title"])
+        if hit and not core.playlists.may_see(hit["path"], u):     # another person's library (separate libraries)
+            hit = None
         r = srv.db.q("SELECT id FROM song WHERE path=?", (hit["path"],), one=True) if hit else None
         if r:
             srv.touch_ann(u, r["id"], "song", starred=x.get("at") or time.time())
