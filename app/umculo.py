@@ -1745,7 +1745,9 @@ def new_job(name, kind, playlist_path, tracks):
     keep = {f.get("job") for f in share.FOLLOWS.values()} | {(foryou.STATE.get("weekly") or {}).get("job")}
     with JOB_LOCK:
         for old in [j for j in JOBS.values() if j["m3u"] == playlist_path and j["id"] not in keep
-                    and not any(t["state"] in ("pending", "searching", "downloading") for t in j["tracks"])]:
+                    and not any(t["state"] in ("pending", "searching", "downloading")
+                                or (not playlist_path and t["state"] == "not_found" and t.get("retry_at"))
+                                for t in j["tracks"])]:   # no playlist (Right versions): its songs differ, a later try still counts
             JOBS.pop(old["id"], None)          # one playlist, one card: the older finished run goes
         JOBS[jid] = job
     try:
