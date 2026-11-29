@@ -690,13 +690,164 @@ nav.tabs button{font-size:11px}
   nav.tabs{display:flex}
 }
 @media (min-width:1000px) and (max-width:1279px){.side-lib{display:none}.quick{grid-template-columns:repeat(3,1fr)}}
+
+/* ---------- 4.0: YouTube's layout, Umculo's colours ----------
+   a top bar (menu, logo, search, your buttons), a menu on the left (full or slim), chips over the page's sections,
+   a watch page for what's playing (the video large, the mix's songs and up next beside it); on phones a search
+   button, the tabs at the bottom and the watch page full screen. */
+:root{--bg:#fff;--panel:#fff;--ink:#0f0f0f;--quiet:#606060;--line:#e5e5e5;--chip:#f2f2f2;--accent:#e8590c;--accent-ink:#fff;--mast:56px}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0f0f;--panel:#1f1f1f;--ink:#f1f1f1;--quiet:#aaa;--line:#303030;--chip:#272727;--accent:#ff7a45;--accent-ink:#1a0d06}}
+html,body{font-family:Roboto,"Segoe UI",system-ui,-apple-system,sans-serif}
+.view-title,.burger,.srch-back,.g-sep,.g-h{display:none}
+.brand{cursor:pointer;user-select:none}
+.page-h{font-size:24px;font-weight:800;letter-spacing:-.01em;margin:4px 2px 14px}
+.chipbar{position:sticky;top:var(--mast);z-index:4;display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;background:var(--bg);padding:10px 0;margin:-10px 0 6px}
+.chipbar::-webkit-scrollbar{display:none}
+.ytchip{flex:none;border:0;border-radius:8px;padding:0 12px;height:32px;font-size:14px;font-weight:500;background:var(--chip);color:var(--ink);white-space:nowrap;transition:background .15s}
+.ytchip:hover{background:color-mix(in srgb,var(--ink) 14%,var(--bg))}
+.ytchip.on{background:var(--ink);color:var(--bg)}
+.chip-off{display:none!important}
+.np-mix{margin-bottom:6px}
+h2{font-size:20px;font-weight:700;text-transform:none;letter-spacing:0;color:var(--ink);margin:26px 2px 12px}
+h2 .count{color:var(--quiet);font-weight:500}
+.sheet .panel h2,.np h2{font-size:16px;margin:16px 4px 8px}
+@media (max-width:999px){h2{font-size:18px;margin:22px 2px 10px}}
+/* phones */
+@media (max-width:999px){
+  header{padding:calc(6px + env(safe-area-inset-top)) 8px 6px 14px;border-bottom:0}
+  .top{max-width:none;gap:2px;min-height:44px}
+  .brand{font-size:21px;font-weight:900;letter-spacing:-.04em}
+  .hdr-btns{gap:0}.hdr-btns .icon{border:0;background:none;width:40px;height:40px}
+  form.search{display:none}
+  body.searching form.search{display:flex;position:absolute;left:0;right:0;top:0;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;margin:0;
+    background:var(--bg);align-items:center;gap:4px;max-width:none;z-index:2}
+  body.searching .srch-back{display:grid;border:0;background:none;flex:none}
+  form.search .sbtn{display:none}
+  form.search input{border-radius:20px;background:var(--chip);border:0;padding:10px 16px;font-size:16px}
+  main{padding:4px 12px 150px}
+  .shelf{margin:0 -12px;padding-left:12px;padding-right:12px;scroll-padding-inline:12px}
+  .chipbar{top:calc(56px + env(safe-area-inset-top));margin:-4px -12px 6px;padding:8px 12px}
+  nav.tabs{background:var(--bg);border-top:1px solid var(--line);padding:4px 0 calc(4px + env(safe-area-inset-bottom))}
+  nav.tabs button{font-size:10px;font-weight:500;color:var(--ink);gap:3px}
+  nav.tabs button.on{color:var(--accent);font-weight:700}
+  nav.tabs svg{width:24px;height:24px}
+  .miniplayer{left:0;right:0;border-radius:0;border:0;border-top:1px solid var(--line);box-shadow:none;padding:6px 8px;max-width:none;background:var(--panel)}
+  /* the watch page: full screen, the video along the top */
+  .panel.np-panel{top:0;max-height:none;border-radius:0;padding:0 16px 40px}
+  .panel.np-panel .grab{display:none}
+  #np .np-main,#np .np-side{display:contents}
+  #np .np-top{position:sticky;top:0;z-index:4;margin:0 -16px;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;background:var(--bg)}
+  #np.wide:not(.lyrmode) .np-art{width:calc(100% + 32px);max-width:none;margin:0 -16px 14px;border-radius:0;aspect-ratio:16/9;box-shadow:none;transform:none;
+    position:sticky;top:calc(52px + env(safe-area-inset-top));z-index:3}
+  #np.wide .np-meta{text-align:left;padding:0 92px 0 0}
+  #np.wide .np-meta .heart.big{right:-6px}#np.wide .np-meta .nfm{left:auto;right:36px}
+  #np.wide .np-chap{margin-left:0}
+  .np-mix{border:1px solid var(--line);border-radius:12px;padding:4px 8px 6px;margin:6px 0 10px}
+}
+/* computers */
+@media (min-width:1000px){
+  :root{--side:240px}
+  body.guide-mini{--side:72px}
+  body.watch{--side:0px;--dockw:0px}
+  body.docked:not(.watch){--dockw:0px}
+  header{position:fixed;left:0;right:0;top:0;height:var(--mast);margin:0;padding:0 16px;z-index:18;display:flex;align-items:center;gap:8px;
+    background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom:0}
+  header .top{display:contents}
+  .burger{display:grid;order:0;border:0;background:none;width:40px;height:40px;color:var(--ink);flex:none}
+  .burger:hover,.hdr-btns .icon:hover{background:var(--chip)}
+  header .brand{visibility:visible;width:auto;overflow:visible;order:1;margin:0 12px 0 6px;font-size:22px;font-weight:900;letter-spacing:-.045em;flex:none}
+  form.search{order:2;position:relative;left:auto;right:auto;top:auto;flex:0 1 692px;margin:0 auto;padding-right:52px;max-width:none;display:flex;gap:0}
+  .search-wrap{position:static}
+  form.search input{height:40px;border-radius:40px 0 0 40px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);border-right:0;padding:0 16px!important;
+    font-size:16px;background:var(--bg);box-shadow:inset 0 1px 2px rgba(0,0,0,.1)}
+  form.search input:focus{outline:0;border-color:var(--accent)}
+  form.search .sbtn{height:40px;width:64px;flex:none;border-radius:0 40px 40px 0;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);
+    background:var(--chip);color:var(--ink);display:grid;place-items:center;padding:0}
+  form.search .sbtn:hover{background:color-mix(in srgb,var(--ink) 12%,var(--bg))}
+  form.search .sbtn span{display:none}
+  .mic{right:0;top:0;transform:none;width:40px;height:40px;border-radius:50%;background:var(--chip);color:var(--ink)}
+  .mic:hover{background:color-mix(in srgb,var(--ink) 12%,var(--bg))}
+  .srch-btn{display:none}
+  .hdr-btns{order:3;margin-left:0;gap:4px}
+  .hdr-btns .icon{border:0;background:none;width:40px;height:40px}
+  /* the menu */
+  nav.tabs{top:var(--mast);bottom:var(--bar);width:var(--side);padding:12px;border-right:0;gap:0;overflow-y:auto;scrollbar-width:none;background:var(--bg);z-index:15}
+  nav.tabs:hover{scrollbar-width:thin}
+  nav.tabs button{height:40px;flex:none;padding:0 12px;gap:24px;border-radius:10px;font-size:14px;font-weight:400;color:var(--ink);justify-content:flex-start}
+  nav.tabs button:hover{background:var(--chip);color:var(--ink)}
+  nav.tabs button.on{background:var(--chip);color:var(--ink);font-weight:600}
+  nav.tabs button.on svg{color:var(--accent)}
+  nav.tabs svg{width:24px;height:24px}
+  .g-sep{display:block;border-top:1px solid var(--line);margin:12px 0}
+  .g-h{display:block;font-size:16px;font-weight:700;padding:6px 12px 4px}
+  .side-lib{display:block;border-top:1px solid var(--line);margin-top:12px;padding-top:12px;overflow:visible;flex:none}
+  .side-h{font-size:16px;font-weight:700;color:var(--ink);padding:6px 12px 4px}
+  .side-pl{height:40px;padding:0 12px;gap:24px;color:var(--ink);font-weight:400;font-size:14px;border-radius:10px}
+  .side-pl:hover{background:var(--chip);color:var(--ink)}
+  .side-pl-art{width:24px;height:24px;border-radius:50%}
+  body.guide-mini nav.tabs{padding:4px}
+  body.guide-mini nav.tabs button{flex-direction:column;justify-content:center;height:auto;padding:16px 0 14px;gap:6px;font-size:10px}
+  body.guide-mini nav.tabs button.on{background:none}
+  body.guide-mini .g-sep,body.guide-mini .g-h,body.guide-mini .side-lib{display:none}
+  nav.tabs .badge{position:static;margin-left:auto}
+  body.guide-mini nav.tabs .badge{position:absolute;top:8px;right:12px}
+  /* the page */
+  main{margin:var(--mast) 0 0 var(--side);padding:12px 24px calc(var(--bar) + 48px)}
+  main>section,.chipbar,.page-h{max-width:1720px;margin-left:auto;margin-right:auto}
+  .chipbar{margin-top:-12px;margin-bottom:12px;padding:12px 0}
+  #login{margin-left:0}
+  /* the watch page: what's playing, large; the mix's songs and up next beside it */
+  body.watch main{display:none}
+  body.watch nav.tabs{transform:translateX(-100%);width:240px;padding:12px;transition:transform .2s ease;z-index:17}
+  body.watch.guide-over nav.tabs{transform:none;box-shadow:0 0 60px rgba(0,0,0,.45)}
+  body.watch nav.tabs button{flex-direction:row;height:40px;padding:0 12px;gap:24px;font-size:14px;justify-content:flex-start}
+  body.watch .g-sep,body.watch .g-h,body.watch .side-lib{display:block}
+  body.watch #dock,body.theater #dock{left:0;right:0;top:var(--mast);width:auto;border-left:0;z-index:12}
+  body.watch #dock .dpanel,body.theater #dock .dpanel{background:var(--bg);color:var(--ink);padding:24px 24px 48px}
+  body.watch #np{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,26vw,426px);gap:24px;max-width:1760px;margin:0 auto;text-align:left;align-items:start}
+  body.watch.theater #np{grid-template-columns:minmax(0,1fr)}
+  body.watch #np>.np-main{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-auto-flow:row dense;align-content:start;column-gap:8px}
+  body.watch .np-main>*{grid-column:1/-1}
+  body.watch .np-top{display:contents}
+  body.watch .np-top>.icon:first-child{display:none}
+  body.watch .np-top .np-from,body.watch .np-sw{display:none}
+  body.watch #np .np-art{order:1;width:100%;max-width:none;margin:0 0 14px;aspect-ratio:16/9;border-radius:12px;box-shadow:none;transform:none;
+    background:radial-gradient(circle at 50% 40%,color-mix(in srgb,var(--tint,var(--chip)) 60%,#000),#000 78%)}
+  body.watch #np .np-art:not(.vid) img{object-fit:contain;padding:4%}
+  body.watch:not(.theater) #np .np-art{width:min(100%,calc((100vh - var(--mast) - var(--bar) - 210px) * 16 / 9));justify-self:center}
+  body.watch.theater #np .np-art{max-height:calc(100vh - var(--mast) - var(--bar) - 48px)}
+  body.watch .np-meta{order:3;text-align:left;padding:0 96px 0 0}
+  body.watch .np-meta .t{font-size:20px;font-weight:700;line-height:1.3}
+  body.watch .np-meta .s{font-size:15px;margin-top:6px}
+  body.watch .np-meta .heart.big{right:0;top:-6px}body.watch .np-meta .nfm{left:auto;right:44px;top:-6px}
+  body.watch .np-meta .src-q{display:inline-block;margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--chip);color:var(--ink);font-size:13px}
+  body.watch .np-meta .np-chap{margin:10px 0 0 8px}
+  body.watch .vid-row{order:5;justify-content:flex-start;margin:10px 0 0}
+  body.watch .np-acts{order:4;grid-column:1;display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
+  body.watch .np-acts button{flex-direction:row;gap:6px;height:36px;padding:0 14px;border-radius:18px;background:var(--chip);color:var(--ink);font-size:14px;font-weight:500}
+  body.watch .np-acts button:hover{background:color-mix(in srgb,var(--ink) 14%,var(--bg))}
+  body.watch .np-acts button.on{background:var(--ink);color:var(--bg)}
+  body.watch .np-acts button.lit::after{top:4px;right:6px}
+  body.watch .np-acts button svg{width:20px;height:20px}
+  body.watch .np-topr{order:4;grid-column:2;display:flex;gap:6px;align-self:end}
+  body.watch .np-topr .icon{width:36px;height:36px;border:0;background:var(--chip)}
+  body.watch .np-side{min-width:0}
+  body.watch.theater .np-side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+  body.watch .np-mix{border:1px solid var(--line);border-radius:12px;padding:6px 8px 8px 12px;max-height:min(520px,58vh);overflow:auto;margin:0 0 12px;scrollbar-width:thin}
+  body.watch .np-up .np-uph h2{font-size:16px;text-transform:none;letter-spacing:0;color:var(--ink);font-weight:700}
+  body.watch .np-side .lyr{max-height:calc(100vh - var(--mast) - var(--bar) - 80px);overflow:auto}
+  body.watch .np.lyrmode .np-art{width:100%;margin:0 0 14px}
+  body.watch .qrow{border-radius:10px}
+}
 </style>
 </head>
 <body>
 <header>
   <div class="top">
-    <div class="brand">um<span>culo</span></div><div class="view-title" id="view-title"></div>
+    <button class="icon burger" onclick="toggleGuide()" aria-label="Menu" title="Menu"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="brand" onclick="goHome()" title="Home">um<span>culo</span></div><div class="view-title" id="view-title"></div>
     <div class="hdr-btns">
+    <button class="icon srch-btn" onclick="openSearchBar()" title="Search" aria-label="Search"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
     <button class="icon stat-btn" onclick="openStatus()" title="Status" aria-label="Status">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg>
       <span class="dot" id="stat-dot"></span>
@@ -708,18 +859,21 @@ nav.tabs button{font-size:11px}
     </div>
   </div>
   <form class="search" id="search-form">
+    <button class="icon srch-back" type="button" onclick="closeSearchBar()" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
     <div class="search-wrap">
       <input id="q" type="search" placeholder="Search or paste a link" autocomplete="off" enterkeyhint="search" style="width:100%">
       <button class="mic" type="button" onclick="startListening()" title="What's playing?" aria-label="Recognise a song">
         <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
       </button>
     </div>
-    <button class="btn" type="submit">Search</button>
+    <button class="btn sbtn" type="submit" aria-label="Search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span></button>
   </form>
 </header>
 
 <div id="login" hidden></div>
 <main>
+  <div class="chipbar" id="chipbar" hidden></div>
+  <h1 class="page-h" id="page-h" hidden></h1>
   <section id="view-search">
     <div id="results"><div class="empty">Search for any song, play it straight away, and see where it's available and in what quality before anything downloads.<br><br>Hearing something you like? Tap the <b>microphone</b>.</div></div>
   </section>
@@ -767,13 +921,13 @@ nav.tabs button{font-size:11px}
 </main>
 
 <nav class="tabs">
-  <div class="side-brand" onclick="show('search')">um<span>culo</span></div>
-  <button id="tab-search" class="on" onclick="show('search')"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</button>
+  <button id="tab-search" class="on" onclick="goHome()"><svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z"/></svg>Home</button>
   <button id="tab-foryou" onclick="show('foryou')"><svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.6L20 9.3l-4.4 3.9L17 19l-5-3.1L7 19l1.4-5.8L4 9.3l5.8-.7z"/></svg>For You</button>
+  <button id="tab-mixes" onclick="show('mixes')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7m7 0a5 5 0 0 0 0-7M5.6 5.6a9 9 0 0 0 0 12.8m12.8 0a9 9 0 0 0 0-12.8"/></svg>Mixes</button>
+  <div class="g-sep" aria-hidden="true"></div><div class="g-h">You</div>
   <button id="tab-library" onclick="show('library')"><svg viewBox="0 0 24 24"><path d="M5 4v16M9 4v16M13 5l4 15M19 4v16"/></svg>Library</button>
   <button id="tab-requests" onclick="show('requests')"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Queue<span id="active-count"></span></button>
   <button id="tab-playlists" onclick="show('playlists')"><svg viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h7"/><circle cx="17.5" cy="17.5" r="2.5"/><path d="M20 17.5V9"/></svg>Playlists</button>
-  <button id="tab-mixes" onclick="show('mixes')" data-last="1"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7m7 0a5 5 0 0 0 0-7M5.6 5.6a9 9 0 0 0 0 12.8m12.8 0a9 9 0 0 0 0-12.8"/></svg>Mixes</button>
   <div class="side-lib" id="side-lib"></div>
 </nav>
 
@@ -824,13 +978,19 @@ async function api(path, opts={}) {
 }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 3200); }
 
+let curView = "search", chipSel = "All", chipT = null;
 function show(view) {
   for (const v of ["search","foryou","library","requests","playlists","mixes"]) {
     $("#view-"+v).hidden = v !== view;
     $("#tab-"+v).classList.toggle("on", v === view);
   }
-  $("#search-form").style.display = view === "search" ? "" : "none";
-  $("#view-title").textContent = view === "search" ? "" : {foryou: "For You", library: "Library", requests: "Queue", playlists: "Playlists", mixes: "Mixes"}[view];
+  const title = view === "search" ? "" : {foryou: "For You", library: "Library", requests: "Queue", playlists: "Playlists", mixes: "Mixes"}[view];
+  $("#view-title").textContent = title; $("#page-h").textContent = title; $("#page-h").hidden = !title;
+  if (curView !== view) { curView = view; chipSel = "All"; scrollTo(0, 0); }
+  if (dockShown() && !show.keepWatch) closeNp(true);   // like YouTube: another page, and what's playing goes on in the bar
+  document.body.classList.remove("guide-over");
+  if (view !== "search" && !$("#q").value.trim()) document.body.classList.remove("searching");
+  renderChips();
   if (view === "requests") loadRequests();
   if (view === "playlists") loadPlaylists();
   if (view === "mixes") { loadMixes(); loadMixFeed(); }
@@ -846,6 +1006,8 @@ function remember(q) { try { localStorage.setItem(RECENT_KEY, JSON.stringify([q,
 function forget(q) { try { localStorage.setItem(RECENT_KEY, JSON.stringify(q === null ? [] : recents().filter(x => x !== q))); } catch (e) {} renderSearchHome(); }
 $("#q").addEventListener("input", () => {
   const q = $("#q").value.trim(); clearTimeout(sT1); clearTimeout(sT2);
+  if ($("#view-search").hidden || dockShown()) show("search");     // typing in the top bar from any page
+  renderChips();
   if (!q) { sQ = ""; return renderSearchHome(); }
   if (/^https?:\/\//i.test(q)) return;
   sT1 = setTimeout(() => libSearch(q), 160);         // your own music: instantly
@@ -856,8 +1018,74 @@ $("#search-form").addEventListener("submit", async e => {
   const q = $("#q").value.trim();
   if (!q) return;
   if (/^https?:\/\//i.test(q)) return openLink(q);
+  if ($("#view-search").hidden || dockShown()) show("search");
   $("#q").blur(); doSearch(q);
 });
+
+/* ---------- 4.0: YouTube's layout: the top bar, the menu (full or slim), chips, the watch page ---------- */
+function goHome() {                            // the logo, Home: back to the start
+  $("#q").value = ""; sQ = ""; document.body.classList.remove("searching");
+  show("search"); renderSearchHome(); scrollTo(0, 0);
+}
+const guideMini = () => desk() && (store.get("umc_guide", "") || (innerWidth < 1312 ? "mini" : "full")) === "mini";
+function setGuide() { document.body.classList.toggle("guide-mini", guideMini()); }
+function toggleGuide() {
+  if (!desk()) return;
+  if (document.body.classList.contains("watch")) { document.body.classList.toggle("guide-over"); return; }   // over the watch page
+  store.set("umc_guide", guideMini() ? "full" : "mini"); setGuide();
+}
+addEventListener("resize", () => { if (!store.get("umc_guide", "")) setGuide(); });
+document.addEventListener("click", e => {      // the menu over the watch page closes when you click past it
+  if (document.body.classList.contains("guide-over") && !e.target.closest("nav.tabs, .burger")) document.body.classList.remove("guide-over");
+});
+function openSearchBar() {                     // phones: the search box takes the top bar, like YouTube's
+  document.body.classList.add("searching"); if (curView !== "search" || dockShown()) show("search");
+  setTimeout(() => $("#q").focus(), 30);
+}
+function closeSearchBar() {
+  document.body.classList.remove("searching"); if ($("#q").value) { $("#q").value = ""; sQ = ""; renderSearchHome(); }
+  $("#q").blur(); renderChips();
+}
+/* chips: a page's sections as filters (All, Made for you, Jump back in…) */
+const CHIP_BOXES = {search: ["#results"], foryou: ["#fy"], mixes: ["#mx-feed", "#mx-finds", "#mx-subs"]};
+const chipName = n => n.replace(/^Because you play /, "").replace(/^More from /, "").replace(/\s+\d+$/, "").trim();
+function chipGroups(box) {
+  const g = []; let cur = null;
+  if (box.id === "mx-finds" || box.id === "mx-subs") {     // the song finder list, your shows: one each
+    const h = box.querySelector("h2, .mx-rowh b"); return box.children.length && h ? [{name: h.textContent.trim(), els: [box]}] : [];
+  }
+  for (const el of box.children) {
+    const h = el.tagName === "H2" ? el : el.classList.contains("mx-row") ? el.querySelector(".mx-rowh b, h2") : el.querySelector(":scope > h2");
+    if (h && h.textContent.trim()) { cur = {name: h.textContent.replace(/\s+/g, " ").trim(), els: [el]}; g.push(cur); }
+    else if (cur) cur.els.push(el);
+  }
+  return g;
+}
+function renderChips() {
+  clearTimeout(chipT);
+  chipT = setTimeout(() => {
+    const bar = $("#chipbar"), boxes = (CHIP_BOXES[curView] || []).map(x => $(x)).filter(Boolean);
+    const off = curView === "search" && $("#q").value.trim();
+    const groups = off ? [] : boxes.flatMap(chipGroups);
+    document.querySelectorAll(".chip-off").forEach(el => el.classList.remove("chip-off"));
+    if (groups.length < 3) { bar.hidden = true; return; }
+    if (!groups.some(x => x.name === chipSel)) chipSel = "All";
+    bar.hidden = false;
+    const names = ["All", ...new Set(groups.map(x => x.name))];
+    bar.innerHTML = names.map(n => `<button class="ytchip${n === chipSel ? " on" : ""}" onclick="pickChip(${esc(JSON.stringify(n))})">${esc(chipName(n))}</button>`).join("");
+    if (chipSel === "All") return;
+    const keep = new Set(groups.filter(x => x.name === chipSel).flatMap(x => x.els));
+    for (const box of boxes) {
+      if (box.id === "mx-finds" || box.id === "mx-subs") { if (!keep.has(box)) box.classList.add("chip-off"); continue; }
+      for (const el of box.children) if (!keep.has(el)) el.classList.add("chip-off");
+    }
+  }, 60);
+}
+function pickChip(n) { chipSel = n; renderChips(); scrollTo({top: 0}); }
+for (const sel of ["#results", "#fy", "#mx-feed", "#mx-finds", "#mx-subs"]) {
+  const el = $(sel); if (el) new MutationObserver(() => renderChips()).observe(el, {childList: true});
+}
+setTimeout(setGuide);
 async function doSearch(q, heard) {
   clearTimeout(sT1); clearTimeout(sT2);
   if ($("#q").value.trim() !== q) $("#q").value = q;
@@ -2804,7 +3032,7 @@ async function cookMix(kind, it) {
 }
 function playAt(fade) {
   const it = pq[pi]; if (!it) return;
-  if (desk() && !dockShown() && store.get("umc_dock", true)) setTimeout(openPlayer, 0);   // desktop: the now-playing panel opens beside
+  if (desk() && !dockShown() && it.mix_url && store.get("umc_dock", true)) setTimeout(openPlayer, 0);   // a mix: its watch page (a song plays on in the bar)
   if (it.mix_url) setTimeout(mixAutoNext, 1500);
   let p = $("#player");
   reportListen();
@@ -3042,15 +3270,16 @@ function qRemove(i) { if (i === pi) return; pq.splice(i, 1); if (i < pi) pi--; s
 const npOpen = () => (desk() ? dockShown() : $("#sheet").classList.contains("open")) && !!npHost().querySelector("#np");
 function openPlayer() {
   if (!pq[pi]) return; npView = npView === "lyrics" ? "lyrics" : "next";
-  if (desk()) { $("#dock").hidden = false; document.body.classList.add("docked"); store.set("umc_dock", true);
+  if (desk()) { $("#dock").hidden = false; document.body.classList.add("docked", "watch"); document.body.classList.remove("guide-over"); store.set("umc_dock", true); scrollTo(0, 0);
     if (!npHost().querySelector("#np")) setHost(`<div id="np"></div>`); renderPlayer(); renderMiniDesk(); return; }
   openSheet(`<div id="np"></div>`); $("#panel").classList.add("np-panel"); renderPlayer();
 }
-function closeNp() { if (desk()) { $("#dock").hidden = true; document.body.classList.remove("docked"); store.set("umc_dock", false); vidSync(); renderMiniDesk(); } else closeSheet(); }
+function closeNp(away) { if (desk()) { if (!away) store.set("umc_dock", false); $("#dock").hidden = true; document.body.classList.remove("docked", "watch", "theater", "guide-over"); vidSync(); renderMiniDesk(); } else closeSheet(); }
 function toggleDock() { dockShown() && npHost().querySelector("#np") ? closeNp() : (pq[pi] ? openPlayer() : null); }
 DESK.addEventListener("change", () => {        // the window crossed the desktop width
-  if (desk()) { closeSheet(); if (pq[pi] && store.get("umc_dock", true)) openPlayer(); }
-  else { $("#dock").hidden = true; document.body.classList.remove("docked"); $("#dpanel").innerHTML = ""; }
+  if (desk()) closeSheet();
+  else { $("#dock").hidden = true; document.body.classList.remove("docked", "watch", "theater", "guide-over"); $("#dpanel").innerHTML = ""; }
+  setGuide(); renderChips();
 });
 function setVol(v) {
   masterVol = Math.max(0, Math.min(1, v)); store.set("umc_vol", masterVol);
@@ -3102,8 +3331,8 @@ function renderPlayer() {
   const qcls = it.q ? (it.q.tier === "lossless" ? "lossless" : qTier(it.q.quality)) : "";
   const src = it.q ? `<span class="q ${qcls}">${esc(it.q.quality)}</span> ${esc(it.q.from)}` : (it.nd_id ? "From your library" : p.readyState < 3 && !p.paused ? "Getting it from the internet… a few seconds" : "Streaming from the internet");
   const btn = (k, on, fn, label, extra = "") => `<button class="${on ? "on" : ""}" onclick="${fn}" aria-label="${label}" title="${label}" ${extra}>${icon(k)}${on === "one" ? "<i>1</i>" : ""}</button>`;
-  setHost(`<div class="grab"></div><div id="np" class="np${lyr ? " lyrmode" : ""}${p.paused ? " paused" : ""}">
-    <div class="np-top"><button class="icon" onclick="closeNp()" aria-label="Close" title="Close">${icon("down")}</button>
+  setHost(`<div class="grab"></div><div id="np" class="np${lyr ? " lyrmode" : ""}${p.paused ? " paused" : ""}${it.mix_url || vidShowing(it) ? " wide" : ""}">
+    <div class="np-main"><div class="np-top"><button class="icon" onclick="closeNp()" aria-label="Close" title="Close">${icon("down")}</button>
       <div class="np-from">${it._cooked ? `Keep cooking · ${esc(typeof it._cooked === "string" ? it._cooked : "same style")}` : nowSrc?.name ? `Playing from ${esc(nowSrc.name)}` : "Now playing"}</div>
       <span class="np-topr"><button class="icon${party ? " lit" : ""}" onclick="partySheet()" aria-label="Listen together" title="Listen together">${icon("people")}</button>
       <button class="icon${spk ? " lit" : ""}" onclick="castSheet()" aria-label="Play on…" title="Play on a speaker or TV">${icon("cast")}</button>
@@ -3127,14 +3356,14 @@ function renderPlayer() {
       <button class="${!lyr ? "on" : ""}" onclick="npView='next'; renderPlayer(); document.querySelector('.np-up')?.scrollIntoView({behavior:'smooth'})">${icon("queue")}<span>Up next</span></button>
       <button class="${keepCook !== "off" ? "lit" : ""}" onclick="cookSheet()">${icon("cook")}<span>Cook</span></button>
       <button id="np-sleep" class="${sleepAt || sleepEnd ? "on" : ""}" onclick="sleepSheet()">${icon("moon")}<span>${sleepLeft() || "Sleep"}</span></button>
-      ${it.mix_url ? mixActBtn(it) : it.nd_id || it.owned ? `<button disabled class="have">${icon("check")}<span>In library</span></button>` : `<button onclick="keepIt()">${icon("dl")}<span>Download</span></button>`}</div>
-    ${lyr ? `<div style="text-align:right;margin:-4px 0 4px"><button class="btn small ghost" onclick="openStage('karaoke')">${icon("full", 15)} Karaoke</button></div><div id="np-lyr" class="lyr"><div class="empty small"><span class="spin"></span></div></div>`
-      : `<div class="np-up">${chapHTML(it)}<div class="np-uph"><h2>Up next${up.length ? ` <span class="count">${up.length}</span>` : ""}</h2>${up.length ? `<button class="link" onclick="clearUpcoming()">Clear</button>` : ""}</div>
+      ${it.mix_url ? mixActBtn(it) : it.nd_id || it.owned ? `<button disabled class="have">${icon("check")}<span>In library</span></button>` : `<button onclick="keepIt()">${icon("dl")}<span>Download</span></button>`}</div></div>
+    <div class="np-side">${lyr ? `<div style="text-align:right;margin:-4px 0 4px"><button class="btn small ghost" onclick="openStage('karaoke')">${icon("full", 15)} Karaoke</button></div><div id="np-lyr" class="lyr"><div class="empty small"><span class="spin"></span></div></div>`
+      : `<div class="np-up">${(c => c ? `<div class="np-mix">${c}</div>` : "")(chapHTML(it))}<div class="np-uph"><h2>Up next${up.length ? ` <span class="count">${up.length}</span>` : ""}</h2>${up.length ? `<button class="link" onclick="clearUpcoming()">Clear</button>` : ""}</div>
         ${up.length ? up.slice(0, 100).map((q, k) => { const i = pi + 1 + k; return `<div class="qrow${q._auto ? " auto" : ""}" onclick="pi=${i}; playAt()" ${q._auto ? `title="Autoplay: the next mix from your recommendations"` : ""}>
           ${artHTML(q, "q-art")}<div class="meta"><div class="t">${esc(q.title)}</div><div class="s">${esc(q.artist)}</div></div>
           ${heart(q, "sm")}${k ? `<button class="icon sm" onclick="event.stopPropagation(); qPlayNext(${i})" aria-label="Play next" title="Play next">${icon("up", 18)}</button>` : ""}
           <button class="icon sm" onclick="event.stopPropagation(); qRemove(${i})" aria-label="Remove" title="Remove">${icon("x", 18)}</button></div>`; }).join("")
-          : `<div class="empty small">${keepCook !== "off" ? `Nothing queued. When this song ends Umculo keeps cooking ${keepCook === "local" ? "from your music" : "songs you don't know"} in the same style.` : "Nothing queued after this song."}</div>`}</div>`}
+          : `<div class="empty small">${keepCook !== "off" ? `Nothing queued. When this song ends Umculo keeps cooking ${keepCook === "local" ? "from your music" : "songs you don't know"} in the same style.` : "Nothing queued after this song."}</div>`}</div>`}</div>
   </div>`);
   npHost().classList.add("np-panel"); setPP(p.paused); tintFrom(it); renderMiniDesk();
   const slot = $("#np-vidslot"); if (slot) { slot.replaceWith(vidEl); vidSync(); }

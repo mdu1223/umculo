@@ -1,4 +1,5 @@
-// v3.0 desktop: sidebar, player bar, docked now playing, dialogs; nothing breaks on a phone either.
+// v3.0 desktop: sidebar, player bar, now playing, dialogs; nothing breaks on a phone either.
+// v4.0: a song plays on in the bar; the watch page opens from the bar, and another page leaves it (like YouTube).
 // Usage: node test/ui_desktop.js OUT BASE
 const { chromium, devices } = require('playwright');
 (async () => {
@@ -12,12 +13,17 @@ const { chromium, devices } = require('playwright');
   await shot('home');
   const list = await p.evaluate(async () => (await api('/api/radio?q=hip%20hop&new=0')).songs.filter(x => x.lib).map(x => ({...x, nd_id: x.id, cover: x.cover ? cover(x.cover) : ''})));
   await p.evaluate(l => playList(l, 0, {id: 'x', name: 'Hip Hop'}), list); await p.waitForTimeout(2500);
-  const d = await p.evaluate(() => ({dock: !$('#dock').hidden, np: !!$('#dpanel #np'), bar: getComputedStyle($('#mini')).display, sheetOpen: $('#sheet').classList.contains('open')}));
-  if (!d.dock || !d.np || d.bar !== 'grid' || d.sheetOpen) probs.push('desktop layout: ' + JSON.stringify(d));
-  await shot('playing-docked');
+  const d0 = await p.evaluate(() => ({dock: !$('#dock').hidden, bar: getComputedStyle($('#mini')).display, playing: !!pq[pi]}));
+  if (d0.dock || d0.bar !== 'grid' || !d0.playing) probs.push('a song plays on in the bar, the page stays: ' + JSON.stringify(d0));
+  await p.click('#mini .meta'); await p.waitForTimeout(1200);
+  const d = await p.evaluate(() => ({dock: !$('#dock').hidden, np: !!$('#dpanel #np'), watch: document.body.classList.contains('watch'), bar: getComputedStyle($('#mini')).display, sheetOpen: $('#sheet').classList.contains('open')}));
+  if (!d.dock || !d.np || !d.watch || d.bar !== 'grid' || d.sheetOpen) probs.push('the bar opens the watch page: ' + JSON.stringify(d));
+  await shot('watch');
   await p.evaluate(() => show('mixes')); await p.waitForTimeout(3000); await shot('mixes');
+  if (await p.evaluate(() => !$('#dock').hidden || !pq[pi])) probs.push('another page should leave the watch page, playing on');
   await p.evaluate(() => show('library')); await p.waitForTimeout(2500); await shot('library');
-  await p.evaluate(() => openSettings()); await p.waitForTimeout(1500); await shot('dialog-over-dock');
+  await p.evaluate(() => openPlayer()); await p.waitForTimeout(800);
+  await p.evaluate(() => openSettings()); await p.waitForTimeout(1500); await shot('dialog-over-watch');
   if (!await p.$('#dpanel #np')) probs.push('opening a dialog replaced the player');
   await p.keyboard.press('Escape'); await p.waitForTimeout(400);
   if (await p.evaluate(() => $('#sheet').classList.contains('open'))) probs.push('Esc did not close the dialog');
