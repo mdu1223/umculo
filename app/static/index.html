@@ -1109,7 +1109,7 @@ function closeSearchBar() {
 }
 /* chips: a page's sections as filters (All, Made for you, Jump back in…) */
 const CHIP_BOXES = {search: ["#results"], foryou: ["#fy"], mixes: ["#mx-feed", "#mx-finds", "#mx-subs"]};
-const chipName = n => n.replace(/^Because you play /, "").replace(/^More from /, "").replace(/\s+\d+$/, "").trim();
+const chipName = n => { const c = n.replace(/^Because you play /, "").replace(/^More from /, "").replace(/\s+\d+$/, "").trim(); return c.charAt(0).toUpperCase() + c.slice(1); };
 function chipGroups(box) {
   const g = []; let cur = null;
   if (box.id === "mx-finds" || box.id === "mx-subs") {     // the song finder list, your shows: one each
@@ -1157,7 +1157,7 @@ function navPush(st) {
   if (cur.v === st.v && !!cur.watch === !!st.watch) return;
   history.pushState(st, "", st.watch ? "#watch" : st.v === "search" ? location.pathname : "#" + st.v);
 }
-function navBack() { navBackAt = Date.now(); history.back(); }
+function navBack() { if (Date.now() - navBackAt < 600) return; navBackAt = Date.now(); history.back(); }   // once per close
 if (!history.state) history.replaceState({v: "search"}, "", location.pathname + location.search);
 addEventListener("popstate", e => {
   const st = e.state || {v: "search"};

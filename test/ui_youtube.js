@@ -162,6 +162,10 @@ const { chromium, devices } = require('playwright');
       const st = await ev(() => Math.round($('#np .np-art').getBoundingClientRect().top));
       if (st < 0 || st > 120) probs.push('phone: the video should stay at the top while the list scrolls ' + st);
       await ev(() => { delete pq[pi].mix_url; renderPlayer(); });
+      await p.click('#np .np-top .icon'); await p.waitForTimeout(900);    // the player's ⌄: closes it, one step back only
+      const DC = await ev(() => ({open: $('#sheet').classList.contains('open'), view: curView, hash: location.hash}));
+      if (DC.open || DC.view !== 'mixes' || DC.hash !== '#mixes') probs.push('phone: closing the player went somewhere else ' + JSON.stringify(DC));
+      await ev(() => openPlayer()); await p.waitForTimeout(600);
       await p.goBack(); await p.waitForTimeout(600);       // Android's back button: closes the player, the page stays
       const PB = await ev(() => ({open: $('#sheet').classList.contains('open'), view: curView, playing: !!pq[pi]}));
       if (PB.open || PB.view !== 'mixes' || !PB.playing) probs.push('phone: Back should close the player and stay on the page ' + JSON.stringify(PB));
