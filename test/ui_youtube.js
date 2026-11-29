@@ -1,5 +1,6 @@
 // v4.0 YouTube's layout: the top bar (menu, logo, search, your buttons), the menu (full or slim), chips, the watch page;
 // on a phone: a search button, the tabs at the bottom, the watch page full screen.
+// v4.1: a card plays (⋮ for its menu), Back/Forward, the mini player, YouTube's keys, the account menu (Appearance), album menus.
 // Usage: node test/ui_youtube.js OUT BASE MIX_ID user pass   (TEST_SHAZAM=1 TEST_MIXES=…, after v27_player.py)
 const { chromium, devices } = require('playwright');
 (async () => {
@@ -54,6 +55,55 @@ const { chromium, devices } = require('playwright');
       if (await ev(() => document.querySelectorAll('.chip-off').length)) probs.push(`${kind}: All did not show everything again`);
     }
 
+    // 4.1: ⋮ on a mix card opens its menu; Details opens the mix's window; a click on the card plays it on the watch page
+    const more = await p.$('#mx-feed .mxc:not(.sk) .mxc-more');
+    if (!more) probs.push(`${kind}: no ⋮ on mix cards`);
+    else {
+      await more.hover().catch(() => {}); await more.click(); await p.waitForTimeout(300); await shot('card-menu');
+      const items = await ev(() => [...document.querySelectorAll('#ctx button')].map(b => b.innerText.trim()));
+      if (!items.includes('Details, download and songs') || !items.includes('Add to queue')) probs.push(`${kind}: the card menu ${JSON.stringify(items)}`);
+      await p.click('#ctx button:has-text("Details, download and songs")'); await p.waitForTimeout(800);
+      if (!await ev(() => $('#sheet').classList.contains('open') && !!$('#mxs-status'))) probs.push(`${kind}: Details did not open the mix's window`);
+      await ev(() => closeSheet());
+    }
+    if (kind === 'desk') {
+      await p.click('#mx-feed .mxc:not(.sk) .mxc-th'); await p.waitForTimeout(1500); await shot('card-plays');
+      const C = await ev(() => ({mix: !!pq[pi]?.mix_url, watch: document.body.classList.contains('watch'), hash: location.hash}));
+      if (!C.mix || !C.watch || C.hash !== '#watch') probs.push('desk: a click on a mix card should play it on the watch page ' + JSON.stringify(C));
+      await p.goBack(); await p.waitForTimeout(800);
+      const B = await ev(() => ({watch: document.body.classList.contains('watch'), view: curView, playing: !!pq[pi]}));
+      if (B.watch || B.view !== 'mixes' || !B.playing) probs.push('desk: Back should leave the watch page for Mixes, playing on ' + JSON.stringify(B));
+      await p.goForward(); await p.waitForTimeout(800);
+      if (!await ev(() => document.body.classList.contains('watch'))) probs.push('desk: Forward should open the watch page again');
+      await ev(() => closeNp()); await p.waitForTimeout(500);
+      await ev(() => show('library')); await p.waitForTimeout(600); await ev(() => show('foryou')); await p.waitForTimeout(600);
+      await p.goBack(); await p.waitForTimeout(600);
+      if (await ev(() => curView) !== 'library') probs.push('desk: Back should go to the page before ' + await ev(() => curView));
+      await ev(() => show('mixes')); await p.waitForTimeout(800);
+      // an album's ⋮ menu
+      await ev(() => show('library')); await p.waitForSelector('#lib .tile', {timeout: 10000}).catch(() => {});
+      const tm = await p.$('#lib .tile .tile-more');
+      if (!tm) probs.push('desk: no ⋮ on album tiles');
+      else { await tm.hover().catch(() => {}); await tm.click(); await p.waitForTimeout(300);
+        const al = await ev(() => [...document.querySelectorAll('#ctx button')].map(b => b.innerText.trim()));
+        if (!['Play', 'Shuffle', 'Play next', 'Add to queue'].every(x => al.includes(x))) probs.push('desk: the album menu ' + JSON.stringify(al));
+        await shot('album-menu'); await p.keyboard.press('Escape'); }
+      // the account menu, Appearance inside it
+      await p.click('#acct-btn'); await p.waitForTimeout(300); await shot('account-menu');
+      if (!await p.$('#ytmenu button:has-text("Appearance")')) probs.push('desk: the account menu has no Appearance');
+      else { await p.click('#ytmenu button:has-text("Appearance")'); await p.waitForTimeout(200); await shot('appearance');
+        await p.click('#ytmenu button:has-text("Light theme")'); await p.waitForTimeout(300);
+        const th = await ev(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+        if (th[0] !== 'light' || th[1] !== 'rgb(255, 255, 255)') probs.push('desk: Light theme did not apply ' + JSON.stringify(th));
+        await shot('light'); await p.click('#ytmenu button:has-text("Use device theme")'); await p.waitForTimeout(200);
+        if (await ev(() => document.documentElement.dataset.theme)) probs.push('desk: back to the device theme did not apply');
+        await p.keyboard.press('Escape'); }
+      await p.keyboard.press('Shift+?'); await p.waitForTimeout(300);
+      if (!/Keyboard shortcuts/.test(await ev(() => $('#panel').innerText))) probs.push('desk: ? should show the shortcuts');
+      await shot('shortcuts'); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+      await ev(() => show('mixes')); await p.waitForTimeout(500);
+    }
+
     // the watch page: a mix with its songs
     await ev(mid => playList([{nd_id: mid, title: 'Deep Session 02', artist: 'DJ Test', duration: 3600}], 0, {id: 'm', name: 'DJ Test'}), mid);
     await p.waitForTimeout(1200); await ev(() => openPlayer());
@@ -70,6 +120,27 @@ const { chromium, devices } = require('playwright');
       if (await ev(() => !document.body.classList.contains('guide-over'))) probs.push('desk: the menu button did not open the menu over the watch page');
       await p.click('#np .np-meta .t'); await p.waitForTimeout(300);
       if (await ev(() => document.body.classList.contains('guide-over'))) probs.push('desk: clicking past the menu did not close it');
+      // the picture: click to pause and play; YouTube's keys
+      await p.click('#np .np-art'); await p.waitForTimeout(300);
+      if (!await ev(() => $('#player').paused)) probs.push('desk: a click on the picture did not pause');
+      await p.keyboard.press('k'); await p.waitForTimeout(300);
+      if (await ev(() => $('#player').paused)) probs.push('desk: k did not play');
+      await ev(() => { $('#player').pause(); $('#player').currentTime = 0; }); await p.keyboard.press('5'); await p.waitForTimeout(200);
+      const t5 = await ev(() => [$('#player').currentTime, $('#player').duration]);
+      if (Math.abs(t5[0] - t5[1] / 2) > 0.6) probs.push('desk: 5 should jump to the middle ' + JSON.stringify(t5));
+      // the mini player: i (or its button) puts the video in a corner; Expand brings the watch page back
+      await ev(() => { videoOn = true; vidInfo[pq[pi].nd_id] = {available: true}; renderPlayer(); }); await p.waitForTimeout(300);
+      await p.keyboard.press('i'); await p.waitForTimeout(600); await shot('mini-player');
+      const MV = await ev(() => ({watch: document.body.classList.contains('watch'), mini: !$('#minivid').hidden, vid: vidEl.parentNode?.id, playing: !!pq[pi]}));
+      if (MV.watch || !MV.mini || MV.vid !== 'mv-slot' || !MV.playing) probs.push('desk: i should make it a mini player with the video ' + JSON.stringify(MV));
+      await p.hover('#minivid'); await p.click('#minivid .mv-top button[aria-label="Expand"]'); await p.waitForTimeout(600);
+      const EX = await ev(() => ({watch: document.body.classList.contains('watch'), mini: !$('#minivid').hidden, vid: !!vidEl.closest('#np')}));
+      if (!EX.watch || EX.mini || !EX.vid) probs.push('desk: Expand should bring back the watch page with the video ' + JSON.stringify(EX));
+      await ev(() => show('foryou')); await p.waitForTimeout(800);
+      if (await ev(() => $('#minivid').hidden)) probs.push('desk: another page should leave the video in the mini player');
+      await p.hover('#minivid'); await p.click('#minivid .mv-top button[aria-label="Close"]'); await p.waitForTimeout(300);
+      if (!await ev(() => $('#minivid').hidden && !!pq[pi])) probs.push('desk: closing the mini player should hide it and play on');
+      await ev(() => { videoOn = false; delete vidInfo[pq[pi].nd_id]; openPlayer(); }); await p.waitForTimeout(600);
       await ev(() => show('foryou')); await p.waitForTimeout(1500); await shot('left-watch');
       const A = await ev(() => ({watch: document.body.classList.contains('watch'), dock: !$('#dock').hidden, playing: !!pq[pi], bar: getComputedStyle($('#mini')).display}));
       if (A.watch || A.dock || !A.playing || A.bar !== 'grid') probs.push('desk: another page should leave the watch page, playing on in the bar ' + JSON.stringify(A));
@@ -90,7 +161,10 @@ const { chromium, devices } = require('playwright');
       await p.evaluate(() => $('#panel').scrollTo(0, 600)); await p.waitForTimeout(400); await shot('watch-scrolled');
       const st = await ev(() => Math.round($('#np .np-art').getBoundingClientRect().top));
       if (st < 0 || st > 120) probs.push('phone: the video should stay at the top while the list scrolls ' + st);
-      await ev(() => { delete pq[pi].mix_url; closeSheet(); });
+      await ev(() => { delete pq[pi].mix_url; renderPlayer(); });
+      await p.goBack(); await p.waitForTimeout(600);       // Android's back button: closes the player, the page stays
+      const PB = await ev(() => ({open: $('#sheet').classList.contains('open'), view: curView, playing: !!pq[pi]}));
+      if (PB.open || PB.view !== 'mixes' || !PB.playing) probs.push('phone: Back should close the player and stay on the page ' + JSON.stringify(PB));
     }
     await ctx.close();
   }

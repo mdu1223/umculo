@@ -3,7 +3,7 @@
 // a DJ's page; search; the song finder list (find again, find again in the few).
 // Usage: node test/ui_mixes3.js OUT BASE MOCK_PORT   (TEST_SHAZAM=1, TEST_MIXES=test/mixes_fixture.json)
 const { chromium, devices } = require('playwright');
-(async () => { let b0; const probs0 = []; try { await main(); } catch (e) { console.log('CRASH ' + e.message.split('\n')[0]); } })();
+(async () => { let b0; const probs0 = []; try { await main(); } catch (e) { console.log('CRASH ' + e.message.split('\n')[0]); process.exit(1); } })();
 async function main() {
   const [out, base, mock] = process.argv.slice(2);
   const b = await chromium.launch({args: ['--autoplay-policy=no-user-gesture-required']}); const probs = [];
@@ -25,8 +25,8 @@ async function main() {
 
   // 1. a recommended mix: its window, then a download that can't work here (no YouTube in tests): it must say so
   const card = await p.$('#mx-feed .mx-shelf .mxc:not(.sk)');
-  const recId = await card.evaluate(e => (e.getAttribute('onclick') || '').match(/mixSheet\('([^']+)'/)?.[1]);
-  await card.click(); await p.waitForTimeout(800); await shot('recommended-window');
+  const recId = await card.evaluate(e => (e.getAttribute('onclick') || '').match(/mix(?:Sheet|Open)\('([^']+)'/)?.[1]);
+  await p.evaluate(id => mixSheet(id), recId); await p.waitForTimeout(800); await shot('recommended-window');   // 4.1: a card plays; ⋮ › Details opens this
   if (!/Play now/.test(await panel()) || !await p.$('#mxs-dl:not([hidden])')) probs.push('recommended window: no Play now / Download');
   await tap('#mxs-dl'); await p.waitForSelector('#mxs-opts:not([hidden])').catch(() => probs.push('download options did not open'));
   await tap('text=Download and play'); await p.waitForTimeout(2000);
@@ -106,10 +106,10 @@ async function main() {
   if (!/Saved for later/.test(await p.$eval('#mx-feed', e => e.innerText))) probs.push('Saved for later shelf missing');
   await p.evaluate(id => mixLater(id), recId); await p.waitForTimeout(1800);
   if (/Saved for later/.test(await p.$eval('#mx-feed', e => e.innerText))) probs.push('Saved for later did not go');
-  const second = await p.$$eval('#mx-feed .mx-shelf .mxc:not(.sk)', els => els.map(e => (e.getAttribute('onclick') || '').match(/mixSheet\('([^']+)'/)?.[1]).filter(Boolean));
+  const second = await p.$$eval('#mx-feed .mx-shelf .mxc:not(.sk)', els => els.map(e => (e.getAttribute('onclick') || '').match(/mix(?:Sheet|Open)\('([^']+)'/)?.[1]).filter(Boolean));
   const hideId = second.find(x => x !== recId);
   if (hideId) { await p.evaluate(id => mixHide(id), hideId); await p.waitForTimeout(2500);
-    if ((await p.$eval('#mx-feed', e => e.innerHTML)).includes(`mixSheet('${hideId}')`)) probs.push('Not interested: the mix is still there'); }
+    if ((await p.$eval('#mx-feed', e => e.innerHTML)).includes(`mixOpen('${hideId}')`)) probs.push('Not interested: the mix is still there'); }
   const djLink = await p.$('#mx-feed .mxc-s a');
   if (djLink) { await djLink.click(); await p.waitForTimeout(2500); await shot('dj');
     if (await p.$eval('#mx-dj', e => e.hidden)) probs.push("a DJ's page did not open");
