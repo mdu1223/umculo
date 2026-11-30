@@ -35,7 +35,8 @@ const { chromium, devices } = require('playwright');
   await p.click('#panel form button'); await p.waitForTimeout(600);
   if (!/name/.test(await p.$eval('#toast', e => e.innerText).catch(() => ''))) probs.push('no name: no hint');
   await p.evaluate(() => closeSheet());
-  // search results' menu has them too
+  // search results' menu has them too (4.x: on a phone the search box opens from the search button)
+  await p.click('header .srch-btn'); await p.waitForTimeout(300);
   await p.fill('#q', 'Ngud'); await p.press('#q', 'Enter'); await p.waitForTimeout(2500);
   const ok = await p.evaluate(() => { try { songMenu('lib', 0); return true; } catch (e) { return String(e); } });
   await p.waitForTimeout(500); await shot('search-menu');
