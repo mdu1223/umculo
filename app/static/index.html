@@ -3650,13 +3650,17 @@ const chapKey = it => it._find ? "f" + it._find : it.nd_id;
 function chapFor(it) {
   if (it?.mix_url && !it._find) return null;
   if (!it?._find && (!it?.nd_id || !isLong(it))) return null;
-  if (!chapCache[chapKey(it)]) { chapCache[chapKey(it)] = {state: "loading", tracks: []}; loadChap(it); }
+  const c = chapCache[chapKey(it)];
+  if (!c) { chapCache[chapKey(it)] = {state: "loading", tracks: []}; loadChap(it); }
+  else if (c._at && !c._busy && Date.now() - c._at > 30000) { c._busy = true; loadChap(it); }   // back on a mix: ask again, the old list shows meanwhile
   return chapCache[chapKey(it)];
 }
 async function loadChap(it) {
-  const r = await api(it._find ? `/api/chapters/find/${it._find}` : `/api/chapters/${it.nd_id}`).catch(() => ({state: "none", tracks: []}));
+  let r = await api(it._find ? `/api/chapters/find/${it._find}` : `/api/chapters/${it.nd_id}`).catch(() => null);
   const was = chapCache[chapKey(it)];
-  chapCache[chapKey(it)] = r; chapIdx = -2; if (pq[pi] === it) setTimeout(renderMarks, 0);
+  if (!r && was?.tracks?.length) { was._busy = false; was._at = Date.now(); return; }   // a refresh that failed keeps the list it had
+  r = r || {state: "none", tracks: []};
+  r._at = Date.now(); chapCache[chapKey(it)] = r; chapIdx = -2; if (pq[pi] === it) setTimeout(renderMarks, 0);
   if (it._find && r.file && !it._inLib) { it._inLib = true; if (pq[pi] === it && npOpen()) toast("The mix is in your library now"); }
   if (was && was.tracks && r.tracks.length > was.tracks.length && was.state !== "loading" && pq[pi] === it) {
     const nw = r.tracks.filter(t => !was.tracks.some(o => o.title === t.title && o.artist === t.artist));
@@ -3694,7 +3698,7 @@ function chapHTML(it) {
   if (!c.tracks.length) return `<div class="chapbox"><div class="muted">${esc(c.message || "No songs found in this mix.")}</div>
     <button class="btn small ghost" style="margin-top:8px" onclick="findChapters()">Try again</button></div>`;
   const k = chapAt(c, $("#player").currentTime);
-  const missing = c.tracks.filter(x => !x.owned && x.artist).length;
+  const missing = c.tracks.filter(x => !x.owned && x.getting !== "done" && x.artist).length;
   return `<div class="np-uph"><h2>In this mix <span class="count">${c.tracks.length}</span></h2><span class="np-uph-acts">${missing && c.find && !c.get ? `<button class="btn small ghost" onclick="getMixSongs('${c.find}', this)" title="Make a playlist of this mix's songs and get the ones you don't have from your sources">Get the ${missing} missing</button>` : ""}
       ${it.nd_id && !c.again ? `<button class="btn small ghost" onclick="findChapters(true)" title="Listen to the mix once more: the song finder got better, and finds more">Find again</button>` : ""}</span></div>`
     + (c.again ? `<div class="chap-msg muted"><span class="spin"></span><span>Listening again: ${esc(c.again.message || "")}</span></div>

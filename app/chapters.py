@@ -39,6 +39,7 @@ def view(r):
 
 
 def find_view(f):
+    core.links.refresh_owned(f)
     tracks = []
     got = core.links.get_states(f) if f.get("get_job") else {}
     for t in f.get("tracks") or []:
