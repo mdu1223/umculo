@@ -673,8 +673,13 @@ def moved_files(moved):
 
 
 def save_finds():
-    with LOCK:
-        data = list(FINDS.values())[-100:]
+    # Copy under LOCK: running finds keep changing their entries (bits heard, progress) while the file is written.
+    try:
+        with LOCK:
+            data = json.loads(json.dumps(list(FINDS.values())[-100:]))
+    except (RuntimeError, ValueError) as ex:   # changed by a thread that doesn't hold LOCK; the next save catches up
+        log("could not save finder.json", ex)
+        return
     core._save_json("finder.json", data)
 
 
@@ -1359,7 +1364,8 @@ def run_find(f, started=False):
                 with lock:
                     res[off] = (hit[0], hit[1]) if hit else None
                     if wav:                              # kept, so a restart carries on from here
-                        f.setdefault("bits", {})[str(off)] = [hit[0], hit[1]] if hit else None
+                        with LOCK:
+                            f.setdefault("bits", {})[str(off)] = [hit[0], hit[1]] if hit else None
                     state["n"] += 1
                     state["secs"] += time.time() - t0
                     if hit:
