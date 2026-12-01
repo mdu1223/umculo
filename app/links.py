@@ -1612,18 +1612,21 @@ def refresh_owned(f):
     if f.get("state") != "done":
         return
     full = time.time() - (f.get("owned_checked") or 0) > OWNED_RECHECK
-    changed = False
-    for t in f.get("tracks") or []:
+    found = []
+    for t in list(f.get("tracks") or []):         # look up outside the lock (a library search can take a while)
         if t.get("owned") or not t.get("title"):
             continue
         a = clean_artist(t.get("artist", ""))
         hit = core.index_get(a, t["title"])
         q = (hit["quality"] or "yes") if hit else (owned(a, t["title"]) if full else "")
         if q:
-            t["owned"], changed = q, True
-    if full:
-        f["owned_checked"] = time.time()
-    if changed:
+            found.append((t, q))
+    with LOCK:                                    # write under the lock: save_finds copies the list under it
+        for t, q in found:
+            t["owned"] = q
+        if full:
+            f["owned_checked"] = time.time()
+    if found:
         save_finds()
 
 
