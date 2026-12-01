@@ -71,7 +71,7 @@ import mixtidy  # noqa: E402
 import likes  # noqa: E402
 
 # --------------------------------------------------------------------------- config
-VERSION = "4.1.1"
+VERSION = "4.1.3"
 E = os.environ.get
 CONFIG = {
     "port": int(E("PORT", "8095")),
@@ -599,8 +599,19 @@ class QuietLog:
     warning = info = error = debug
 
 
+YDL_READY = threading.Event()
+YDL_LOAD = threading.Lock()
+
+
 def _ydl(opts=None):
     from yt_dlp import YoutubeDL
+    if not YDL_READY.is_set():
+        # yt-dlp loads its plugins (the YouTube token provider) when the first YoutubeDL is made. Several jobs
+        # starting together (after a restart) loaded them at once: "cannot import BgUtilPTPBase", "already registered".
+        with YDL_LOAD:
+            if not YDL_READY.is_set():
+                YoutubeDL({"quiet": True, "no_warnings": True, "logger": QuietLog()})
+                YDL_READY.set()
     base = {"quiet": True, "no_warnings": True, "noprogress": True, "skip_download": True,
             "socket_timeout": 20, "retries": 2,
             "js_runtimes": {"node": {}},          # YouTube needs a JS runtime (Node ships in the image)

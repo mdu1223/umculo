@@ -125,9 +125,14 @@ def build(q, new_share=1):
         artist = q if not p["years"] else p["rest"]
         mine = lib_artist(artist)
         if mine:
-            artist = mine[0]["artist"]
+            # Name it after a song that's really theirs: a song matched only by its album artist can be someone
+            # else's ("Balloon (feat. Kwesta)" by Jimmy Nevis, filed under Kwesta) and named every Kwesta radio.
+            n = core.norm(artist)
+            own = [r for r in mine if core.norm(core.musicdb.primary(r["artist"] or "")) == n]
+            first = own[0] if own else mine[0]
+            artist = core.musicdb.primary(first["artist"] or "") if own else (first["albumartist"] or artist)
             by = core.cook.artist_styles(core.cook.lib_rows(me()))
-            f, _c = core.cook.song_style(mine[0], by)
+            f, _c = core.cook.song_style(first, by)
             if f:
                 p["fams"] = [f]
         else:

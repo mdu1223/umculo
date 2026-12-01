@@ -1603,6 +1603,30 @@ def owned(artist, title):
     return ""
 
 
+OWNED_RECHECK = 600
+
+
+def refresh_owned(f):
+    """A mix's songs you got after it was found (from another mix, a search, a playlist) show as yours.
+    The quick look in the download index runs every time; a full library search at most every 10 minutes a mix."""
+    if f.get("state") != "done":
+        return
+    full = time.time() - (f.get("owned_checked") or 0) > OWNED_RECHECK
+    changed = False
+    for t in f.get("tracks") or []:
+        if t.get("owned") or not t.get("title"):
+            continue
+        a = clean_artist(t.get("artist", ""))
+        hit = core.index_get(a, t["title"])
+        q = (hit["quality"] or "yes") if hit else (owned(a, t["title"]) if full else "")
+        if q:
+            t["owned"], changed = q, True
+    if full:
+        f["owned_checked"] = time.time()
+    if changed:
+        save_finds()
+
+
 def clean_artist(a):
     """'4..LebtoniQ' (found before 2.9.5) -> 'LebtoniQ'."""
     a = a or ""
@@ -1636,6 +1660,7 @@ def view_find(f, full=False):
     out["file"] = bool(f.get("file"))                # don't hand out where it's kept, only whether it's there
     out["can_again"] = f.get("state") == "done" and can_again(f)
     if full:
+        refresh_owned(f)
         got = get_states(f) if f.get("get_job") else {}
         out["tracks"] = [{**t, "getting": got.get(core.song_key(clean_artist(t["artist"]), t["title"])) or got.get("t:" + title_key(t["title"])) or ""}
                          if got else t for t in f.get("tracks") or []]

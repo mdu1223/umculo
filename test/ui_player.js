@@ -19,6 +19,20 @@ const { chromium, devices } = require('playwright');
   await p.waitForTimeout(1200); await p.evaluate(() => openPlayer());
   await p.waitForSelector('.chap', {timeout: 15000}); await shot('chapters');
   if (!await p.$('#np-chap span')) probs.push('no now-in-the-mix line');
+  // 4.1.2: songs got for the mix aren't counted as missing, and coming back to a mix asks the server again
+  let chapReply = {state: 'done', progress: 100, message: '', find: 'abc123abc123', file: true, get: false, getting: 0, tracks: [
+    {t: 0, artist: 'A', title: 'One', owned: 'MP3 320', getting: ''}, {t: 300, artist: 'B', title: 'Two', owned: '', getting: 'done'},
+    {t: 600, artist: 'C', title: 'Three', owned: '', getting: ''}]};
+  await p.route(`**/api/chapters/${mid}`, r => r.fulfill({json: chapReply}));
+  await p.evaluate(mid => { delete chapCache[mid]; renderPlayer(); }, mid);
+  await p.waitForFunction(() => /Get the \d+ missing/.test(document.body.innerText), null, {timeout: 8000}).catch(() => {});
+  const missing1 = await p.evaluate(() => (document.body.innerText.match(/Get the (\d+) missing/) || [])[1]);
+  if (missing1 !== '1') probs.push('songs got for the mix counted as missing: "Get the ' + missing1 + ' missing"');
+  chapReply = {...chapReply, tracks: chapReply.tracks.map(t => ({...t, owned: 'MP3 320'}))};
+  await p.evaluate(mid => { chapCache[mid]._at = Date.now() - 60000; renderPlayer(); }, mid);
+  await p.waitForFunction(() => !/Get the \d+ missing/.test(document.body.innerText), null, {timeout: 8000})
+    .catch(() => probs.push('the mix header kept its old "missing" count after coming back to the mix'));
+  await p.unroute(`**/api/chapters/${mid}`);
   // gapless: two short library songs, the second preloaded and swapped in
   const ids = await p.evaluate(async () => (await api('/api/radio?q=amapiano&new=0')).songs.filter(x => x.lib).slice(0, 2).map(x => ({...x, nd_id: x.id})));
   await p.evaluate(list => { closeSheet(); playList(list, 0); }, ids);

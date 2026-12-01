@@ -25,8 +25,15 @@ gh auth setup-git
 [ -d /work/umculo/.git ] || gh repo clone mdu1223/umculo /work/umculo
 
 say "3/4  Sign in to Claude"
-if [ -s "$HOME/.claude/.credentials.json" ]; then
-  echo "Already signed in. (To switch accounts: run claude, then /logout and /login.)"
+# A sign-in file can still be there after the sign-in has expired ("OAuth session expired"), so ask Claude
+# something tiny to be sure it works.
+if [ -s "$HOME/.claude/.credentials.json" ] && (cd /tmp && timeout 90 claude -p "Reply with just OK" 2>/dev/null | grep -q OK); then
+  echo "Already signed in, and it works. (To switch accounts: claude auth logout, then run this again.)"
+elif [ -s "$HOME/.claude/.credentials.json" ]; then
+  echo "The sign-in has expired. Choose your Claude subscription, open the link it shows on your phone or PC,"
+  echo "sign in, and paste the code back here."
+  read -r -p "Press Enter to start…" _
+  (cd /work/umculo && claude auth login)
 else
   echo "Claude starts now. Choose your Claude subscription, open the link it shows on your phone or PC,"
   echo "sign in, and paste the code back here. Accept the questions it asks, then type /exit."
