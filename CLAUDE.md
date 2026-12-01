@@ -95,7 +95,7 @@ mixes, and brings in music the user owns or has the right to download.
 ## Checks before every commit
     python3 -m compileall -q app
     python3 test/page_check.py              # after editing index.html
-    bash test/run_api_tests.sh              # every suite must print PASS (23 suites)
+    bash test/run_api_tests.sh              # every suite must print PASS (24 suites)
 
 Screen tests:
 - Start a test server with mocks: `TEST_SHAZAM=1 TEST_MIXES=$PWD/test/mixes_fixture.json bash test/v20_env.sh
