@@ -1,4 +1,4 @@
-"""4.1.5: a mix that's in your library plays your copy, wherever it's started from (a card, "Pick up where you left
+"""4.1.5/4.1.6: a mix that's in your library plays your copy, wherever it's started from (a card, "Pick up where you left
 off", the history): /api/mixstream hands it over instead of streaming it from the site again. A skip within a stream
 already playing from the site keeps going to the site (the two files are laid out differently).
 Usage: python3 test/unit_mix_library_copy.py"""
@@ -43,6 +43,45 @@ proxied.clear(); h = H(); mixfeed.stream(h, {**qs, "k": ["spk1"]})
 check("k=spk1" in h.sent.get("Location", ""), f"a speaker's stream key is kept: {h.sent}")
 proxied.clear(); h = H(); mixfeed.stream(h, qs, video=True)
 check(h.status is None and proxied == [PAGE], "the video still comes from the site")
+
+# 4.1.6: downloaded without the song finder: no record, found by the mix's title
+TITLES = {"Iron Rodds Beats Mix": {"nd_id": "def456", "file": True, "find": None}}
+core.links = types.SimpleNamespace(library_mix=lambda url, title: LIB.get(url) or TITLES.get(title) or {"nd_id": "", "file": False, "find": None})
+OTHER = "https://hearthis.at/ironrodds/mix/"
+proxied.clear(); h = H(); mixfeed.stream(h, {"u": [OTHER], "t": ["Iron Rodds Beats Mix"], "can": ["mp3"]})
+check(h.status == 302 and "/api/ndstream/def456" in h.sent.get("Location", ""), f"a mix downloaded without the song finder plays your copy {h.status} {h.sent} {proxied}")
+
+# 4.1.6: the Mixes page says a mix is yours as soon as it's in your library (the list itself is made hours before)
+import time as _t
+mixfeed.uid = lambda: "u1"
+core.users = types.SimpleNamespace(current=lambda: {})
+mixfeed.CACHE["u1"] = {"at": _t.time(), "building": False, "shelves": [{"title": "For you", "items": [
+    {"id": "a", "title": "Iron Rodds Beats Mix", "channel": "Iron Rodds", "have": False},
+    {"id": "b", "title": "Another Mix", "channel": "DJ", "have": False}]}]}
+real_have = mixfeed.have_titles
+mixfeed.have_titles = lambda u: {mixfeed.norm("Iron Rodds Beats Mix")}
+items = mixfeed.feed()["shelves"][0]["items"]
+check([x["have"] for x in items] == [True, False], f"downloaded since the list was made: yours: {items}")
+mixfeed.have_titles = real_have
+
+# 4.1.6: the site asks for a bot check: a clear "busy" answer, not a server error
+import video as vmod
+vmod.core = core
+class HJ(H):
+    def send_json(self, data, status=200): self.status, self.json = status, data
+def refuse(page, fmt):
+    raise RuntimeError("ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. This helps protect our community.")
+real_direct = vmod.direct
+vmod.direct = refuse
+core.log = lambda *a: None
+h = HJ(); vmod.proxy(h, PAGE, "bestaudio")
+check(h.status == 503 and getattr(h, "json", {}).get("busy"), f"a bot check answers 503 busy: {h.status} {getattr(h, 'json', None)}")
+vmod.direct = lambda page, fmt: (_ for _ in ()).throw(LookupError("Video unavailable"))
+try:
+    vmod.proxy(HJ(), PAGE, "bestaudio"); check(False, "other errors still raise")
+except LookupError:
+    check(True, "other errors still raise")
+vmod.direct = real_direct
 
 print("OK" if not bad else f"{len(bad)} of {n} failed", f"({n} checks)")
 sys.exit(1 if bad else 0)

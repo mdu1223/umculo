@@ -337,6 +337,17 @@ def refresh(user_id, u):
     threading.Thread(target=go, daemon=True).start()
 
 
+def have_titles(u):
+    """The mixes in your library and the ones the song finder has, as title keys (a quick look, every time)."""
+    srv = core.server
+    root = core.CONFIG["mixes"].rstrip("/") + "/"
+    rows = srv.db.q(f"SELECT title FROM song WHERE substr(path, 1, ?) = ? AND {srv.lib_sql(u)}", (len(root), root)) or []
+    have = {norm(r["title"]) for r in rows}
+    with core.links.LOCK:
+        have |= {norm(f["title"]) for f in core.links.FINDS.values() if core.users.mine(f)}
+    return have
+
+
 def feed():
     i, u = uid(), core.users.current()
     c = CACHE.get(i)
@@ -345,7 +356,9 @@ def feed():
         c = CACHE[i]
     p = PREFS.get(i) or {}
     hidden, muted = set(p.get("hidden") or []), {x.lower() for x in p.get("muted") or []}
-    shelves = [{**s, "items": [m for m in s["items"] if m["id"] not in hidden and (m["channel"] or "").lower() not in muted]}
+    have = have_titles(u)                            # downloaded since the list was made: yours now
+    shelves = [{**s, "items": [{**m, "have": m.get("have") or norm(m["title"]) in have} for m in s["items"]
+                               if m["id"] not in hidden and (m["channel"] or "").lower() not in muted]}
                for s in c["shelves"]]
     return {"shelves": [s for s in shelves if s["items"]], "building": c["building"], "at": c["at"],
             "later": list(reversed(p.get("later") or []))[:60]}
@@ -503,7 +516,7 @@ def stream(h, qs, video=False):
     page = check_url((qs.get("u") or [""])[0])
     rng = h.headers.get("Range") or ""
     if not video and rng in ("", "bytes=0-"):        # starting it (not a skip within a stream already playing from the site)
-        lib = core.links.library_mix(page, "")
+        lib = core.links.library_mix(page, (qs.get("t") or [""])[0][:300])
         if lib.get("nd_id"):                         # it's in your library: play your copy, not the internet's
             q = {"can": (qs.get("can") or [""])[0]}
             if qs.get("k"):

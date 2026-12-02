@@ -1,4 +1,4 @@
-// v4.1.5: a mix that doesn't start says so (instead of "a few seconds" for ever), and a mix that finishes downloading
+// v4.1.5/4.1.6: a mix that doesn't start says so (instead of "a few seconds" for ever), and a mix that finishes downloading
 // while it streams carries on from your copy at the same second. Usage: node test/ui_mixlib.js OUT BASE user pass
 const { chromium, devices } = require('playwright');
 (async () => {
@@ -45,6 +45,27 @@ const { chromium, devices } = require('playwright');
     await shot('mixlib-copy');
     await p.unroute('**/api/mixstream**');
   }
+  // 3. (4.1.6) downloaded without the song finder: the player looks for your copy itself and moves to it
+  if (lib) {
+    let looks = 0, streams = [];
+    await p.route('**/api/mixlib**', r => { looks++; r.fulfill({json: {nd_id: looks >= 2 ? lib.id : '', file: looks >= 2, find: null}}); });
+    await p.route('**/api/mixstream**', r => { streams.push(r.request().url()); r.fulfill({status: 302, headers: {Location: `/api/ndstream/${lib.id}?can=mp3`}}); });
+    await p.evaluate(mix => { playList([{mix_url: mix, title: 'No finder mix', artist: 'DJ Test', duration: 3600}], 0); watchLibCopy(pq[pi], {url: mix, title: 'No finder mix'}); }, MIX);
+    await p.waitForFunction(() => pq[pi]._inLib, null, {timeout: 25000}).catch(() => probs.push(`didn't move to your copy without the song finder (asked ${looks} times)`));
+    await p.waitForTimeout(800);
+    if (streams.length < 2) probs.push('the player did not ask for the mix again once your copy was there');
+    if (!streams.every(u => /[?&]t=No%20finder%20mix/.test(u))) probs.push("the mix stream doesn't send the mix's title: " + streams[0]);
+    await p.unroute('**/api/mixlib**'); await p.unroute('**/api/mixstream**');
+  }
+
+  // 4. (4.1.6) a mix next in the queue isn't "warmed" like a song (it asked for /api/warm/d/undefined)
+  const warms = [];
+  p.on('request', r => { if (r.url().includes('/api/warm/')) warms.push(r.url()); });
+  await p.evaluate(([mix, id]) => { pq = [{nd_id: id, title: 'a song'}, {mix_url: mix, title: 'a mix', duration: 3600}]; pi = 0; warmNext(); }, [MIX, lib ? lib.id : 'x']);
+  await p.waitForTimeout(800);
+  if (warms.some(u => /undefined/.test(u))) probs.push('a mix was warmed as a song: ' + warms.join(' '));
+
+  await p.evaluate(() => { const a = $('#player'); a.pause(); });
   console.log(probs.length ? 'UI MIXLIB PROBLEMS\n' + probs.join('\n') : 'UI MIXLIB OK');
   await b.close();
 })();

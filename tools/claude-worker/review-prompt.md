@@ -8,7 +8,9 @@ a fresh copy of main. Follow ~/.claude/CLAUDE.md and the repo's CLAUDE.md.
    `python3 test/page_check.py` and `bash test/run_api_tests.sh`. A failing test is a finding.
 2b. Test the live service on the owner's account (he asked for this, 2 Dec 2026). Umculo is at
    http://172.30.250.1:8095; the access key for his account is in ~/.config/umculo-key (send it as
-   `Authorization: Bearer <key>`; in Playwright use `context.setExtraHTTPHeaders`). Never print, log or commit the key.
+   `Authorization: Bearer <key>` on requests to that address only: in Playwright add it in a `context.route` for
+   `http://172.30.250.1:8095/**`, not `setExtraHTTPHeaders`, which would send it to every site the page loads covers from).
+   Never print, log or commit the key.
    If the file is missing, say so in the summary and skip this step.
    Use it the way he does, on a phone-sized and a computer-sized browser, and time each step:
    - Home, For You, Mixes, search and the settings open without page errors or server errors.

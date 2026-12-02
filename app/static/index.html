@@ -2356,6 +2356,7 @@ async function mixGet(id, btn) {
   try {
     const r = await api("/api/mixfeed/get", {method: "POST", body: JSON.stringify({url: m.url, subscribe: sub, find, video, get})});
     if (r.find && it) { it._find = r.find; delete chapCache["f" + r.find]; if (pq[pi] === it) { saveQueue(); renderPlayer(); } }
+    else if (it) watchLibCopy(it, m);
     if (r.subscribed && sub) toast(`Subscribed to ${m.channel}`);
     loadMixes();
   } catch (e) { toast("Couldn't start the download: " + e.message); }
@@ -3040,7 +3041,7 @@ function niceMsg(m) {                          // download errors from the sourc
 }
 function srcFor(it) {                         // the stream key lets AirPlay, Chromecast and the DJ's songs in a shared room play
   const k = it._k || streamKey;
-  if (it.mix_url) return `/api/mixstream?u=${encodeURIComponent(it.mix_url)}&can=${CAN}${k ? "&k=" + k : ""}`;   // a mix from the internet (your copy, once it's in your library)
+  if (it.mix_url) return `/api/mixstream?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}&can=${CAN}${k ? "&k=" + k : ""}`;   // a mix from the internet (your copy, once it's in your library)
   return it.nd_id ? `/api/ndstream/${it.nd_id}?can=${CAN}${k ? "&k=" + k : ""}` : `/api/stream/${it.deezer_id}${k ? "?k=" + k : ""}`;
 }
 /* gapless and crossfade: the next song loads in a second player and takes over the moment this one ends */
@@ -3090,7 +3091,7 @@ function swapPlayers(fade) {
 function setXfade(v) { xfade = v; store.set("umc_xfade", v); toast(v ? `Crossfade: ${v} seconds between songs` : "Crossfade off: songs follow on without a gap"); moreSheet(); }
 function warmNext() {                         // get the next two songs ready while this one plays
   for (const n of pq.slice(pi + 1, pi + 3)) {
-    if (!n || n._warm) continue; n._warm = true;
+    if (!n || n._warm || !(n.nd_id || n.deezer_id)) continue; n._warm = true;
     fetch(n.nd_id ? `/api/warm/nd/${n.nd_id}?can=${CAN}` : `/api/warm/d/${n.deezer_id}`).catch(() => {});
   }
 }
@@ -3235,6 +3236,15 @@ function toLibCopy(it) {                     // the mix finished downloading whi
   const p = $("#player"); if (p._item !== it || !it.mix_url) return;
   const t = p.currentTime, playing = !p.paused;
   p._seekTo = t > 1 ? t : null; p.src = srcFor(it) + "&v=" + Date.now(); if (playing) p.play().catch(() => {});
+}
+function watchLibCopy(it, m, n = 0) {         // downloading without the song finder: move to your copy once it's there
+  if (pq[pi] !== it || !it.mix_url || it._inLib || n > 360) return;
+  setTimeout(async () => {
+    if (pq[pi] !== it || it._inLib) return;
+    try { const r = await api(`/api/mixlib?u=${encodeURIComponent(m.url)}&t=${encodeURIComponent(m.title)}`);
+      if (r.nd_id) { it._inLib = true; m._nd = r.nd_id; toLibCopy(it); if (npOpen()) toast("The mix is in your library now: playing your copy"); return; } } catch (e) {}
+    watchLibCopy(it, m, n + 1);
+  }, n ? 10000 : 5000);
 }
 let mixWait = null, mixWaitMs = 40000;
 function mixWatch(it, again) {                 // the internet is slow to send a mix: try once more, then stop and say so

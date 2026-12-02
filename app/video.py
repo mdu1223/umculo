@@ -235,7 +235,13 @@ def proxy(h, page, fmt, ctype=None):
     if test_file():
         return core.subsonic.serve_file(h, test_file(), ctype or "audio/mp4")
     for attempt in (0, 1):
-        url, hdrs, ct = direct(page, fmt)
+        try:
+            url, hdrs, ct = direct(page, fmt)
+        except Exception as ex:  # noqa: BLE001
+            if not re.search(r"confirm you.re not a bot|Sign in to confirm|HTTP Error 429", str(ex), re.I):
+                raise
+            core.log("streaming from the site: it asked for a bot check, try again shortly:", page)
+            return h.send_json({"error": "The site is busy (it asked for a bot check). Try again in a minute.", "busy": True}, 503)
         rq = urllib.request.Request(url, headers={**hdrs, **({"Range": h.headers["Range"]} if h.headers.get("Range") else {})})
         try:
             up = urllib.request.urlopen(rq, timeout=30)
