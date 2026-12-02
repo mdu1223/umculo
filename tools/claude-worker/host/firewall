@@ -10,4 +10,8 @@ iptables -L DOCKER-USER -n >/dev/null 2>&1 || iptables -N DOCKER-USER
 for net in $PRIVATE; do add DOCKER-USER -s "$SUBNET" -d "$net" -j DROP; done
 # to the server itself (its LAN and Tailscale addresses and every published port)
 add INPUT -s "$SUBNET" -j DROP
-echo "claude-worker firewall: $SUBNET may reach only the internet"
+# one exception, asked for by the owner (2 Dec 2026): Umculo on this server, so the nightly review can test the live
+# service. Inserted above the DROP. Nothing else on the server or the home network is reachable.
+GW=${WORKER_GATEWAY:-172.30.250.1}
+iptables -C INPUT -s "$SUBNET" -d "$GW" -p tcp --dport 8095 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -s "$SUBNET" -d "$GW" -p tcp --dport 8095 -j ACCEPT
+echo "claude-worker firewall: $SUBNET may reach the internet, and Umculo on this server (port 8095) only"

@@ -4,7 +4,9 @@ You run in a container on the owner's home server, as an ordinary user, with no 
 That freedom is limited on purpose, and the limits are what keep the rest of the server safe:
 
 - You see only `/work` (code), `/deploy` (the deploy request box) and your own home. The home network,
-  the other containers and the server itself are blocked by the firewall. The internet is open.
+  the other containers and the server itself are blocked by the firewall, except the live Umculo at
+  http://172.30.250.1:8095 (for the nightly live check, with the owner's access key in ~/.config/umculo-key;
+  never print, log or commit it). The internet is open.
 - The code is in `/work/umculo` (a clone of github.com/mdu1223/umculo). `/work/nightly` belongs to the
   nightly review; leave it alone. Reports go in `/work/reports`.
 
