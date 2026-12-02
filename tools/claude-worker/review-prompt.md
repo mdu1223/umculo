@@ -16,9 +16,12 @@ a fresh copy of main. Follow ~/.claude/CLAUDE.md and the repo's CLAUDE.md.
    - Home, For You, Mixes, search and the settings open without page errors or server errors.
    - A library song plays; an artist's radio is named after that artist; a song's video, if any, is a real video.
    - A recommended mix from the internet starts playing within 30 s.
-   - Download and play the shortest recommended mix (turn off "Find the songs", "Get the songs" and "Save the
-     video"): it keeps playing, carries on from the library copy when the download finishes, and playing it again
-     from "Pick up where you left off" plays the library copy. Then delete that mix again.
+   - Download and play the shortest recommended mix, once with "Find the songs" on and once with it off (both with
+     "Get the songs" and "Save the video" off), with the player's video turned on beforehand. Time the first sound
+     (over 10 s is a finding), listen for silence (the sound must never stop while the picture or the progress bar
+     moves), check the player shows "Downloading N% · playing as it comes in", that no video plays until the sound
+     has downloaded and then the video comes on by itself, that "In this mix" shows the song finder's progress, and
+     that playing it again from "Pick up where you left off" plays your copy. Then delete those mixes again.
    - Do the mix checks once more as an iPhone: the owner listens on an iPhone, whose Safari can't play Opus, so the
      server converts the library copy first. Chromium plays Opus, so it hides this. Rewrite the page's `can=` on
      /api/mixstream and /api/ndstream requests to `mp3,aac,flac` (Safari's list), and time how long the first

@@ -23,7 +23,9 @@ class H:
     def send_header(self, k, v): self.sent[k] = v
     def end_headers(self): pass
 proxied = []
-core.video = types.SimpleNamespace(proxy=lambda h, page, fmt, ctype=None: proxied.append(page), vfmt=lambda q: "v", quality=lambda qs: "")
+core.video = types.SimpleNamespace(proxy=lambda h, page, fmt, ctype=None: proxied.append(page), vfmt=lambda q: "v", quality=lambda qs: "",
+                                   test_file=lambda: "")
+core.mixget = types.SimpleNamespace(serve=lambda h, page: False, start=lambda page: None)   # no download of these mixes
 LIB = {}
 READY = {"v": True}
 core.server = types.SimpleNamespace(ready_copy=lambda u, sid, can: READY["v"])

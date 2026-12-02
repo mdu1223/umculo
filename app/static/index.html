@@ -2350,8 +2350,11 @@ async function mixGet(id, btn) {
   store.set("umc_mx_sub", sub); store.set("umc_mx_find", find); store.set("umc_vidsave", video); if (find) store.set("umc_mx_get", get);
   // play straight away; the download and the song finder are set up alongside (looking the page up takes a few seconds)
   let it = pq[pi];
-  if (it?.mix_url !== m.url) { playList([mixItem(m)], 0, {id: "mix:" + m.id, name: m.channel || "Mixes"}); it = pq[pi]; }
-  m.have = true; closeSheet(); openPlayer();
+  if (it?.mix_url === m.url && !it._dl) {        // playing it already: carry on from the download, the video once the sound is here
+    it._dl = true; toLibCopy(it); vidEl.pause(); vidEl.removeAttribute("src"); vidEl._for = null;
+    vidInfo[qid(it)] = {available: false, loading: true, mix: true, stream: true, saved: false, waitSound: true}; }
+  if (it?.mix_url !== m.url) { const x = {...mixItem(m), _dl: true}; playList([x], 0, {id: "mix:" + m.id, name: m.channel || "Mixes"}); it = pq[pi]; }
+  m.have = true; closeSheet(); openPlayer(); watchDownload(it);
   toast(`Playing now. Downloading${find ? " and finding the songs" : ""}${video ? " (and the video)" : ""}`);
   try {
     const r = await api("/api/mixfeed/get", {method: "POST", body: JSON.stringify({url: m.url, subscribe: sub, find, video, get})});
@@ -3041,7 +3044,7 @@ function niceMsg(m) {                          // download errors from the sourc
 }
 function srcFor(it) {                         // the stream key lets AirPlay, Chromecast and the DJ's songs in a shared room play
   const k = it._k || streamKey;
-  if (it.mix_url) return `/api/mixstream?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}&can=${CAN}${k ? "&k=" + k : ""}`;   // a mix from the internet (your copy, once it's in your library)
+  if (it.mix_url) return `/api/mixstream?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}&can=${CAN}${it._dl ? "&dl=1" : ""}${k ? "&k=" + k : ""}`;   // a mix from the internet (your copy, once it's in your library)
   return it.nd_id ? `/api/ndstream/${it.nd_id}?can=${CAN}${k ? "&k=" + k : ""}` : `/api/stream/${it.deezer_id}${k ? "?k=" + k : ""}`;
 }
 /* gapless and crossfade: the next song loads in a second player and takes over the moment this one ends */
@@ -3247,6 +3250,31 @@ function watchLibCopy(it, m, n = 0) {         // downloaded while it streams: mo
       if (r.nd_id && r.ready) { it._inLib = true; toLibCopy(it); if (npOpen()) toast("The mix is in your library now: playing your copy"); return; } } catch (e) {}
     watchLibCopy(it, m, n + 1);
   }, n ? 10000 : 5000);
+}
+const DLS = {};                                // mix address -> how its one download is going (Download and play)
+function watchDownload(it, n = 0) {           // the status line, and the video once the sound is here
+  if (!it?.mix_url || !it._dl || n > 900) return;
+  setTimeout(async () => {
+    if (!pq.includes(it)) return;
+    let r; try { r = await api(`/api/mixget?u=${encodeURIComponent(it.mix_url)}`); } catch (e) { return watchDownload(it, n + 1); }
+    const was = DLS[it.mix_url] || {}; DLS[it.mix_url] = r;
+    const vi = vidInfo[qid(it)];
+    if (r.video_ready && vi && !vi.available) {              // the video is ready: it comes on by itself
+      vi.available = true; vi.loading = false;
+      if (!videoOn) { videoOn = true; store.set("umc_video", true); }
+      if (pq[pi] === it && npOpen()) { toast("The video is ready"); renderPlayer(); }
+    } else if (r.video_error && vi && vi.loading) { vi.loading = false; vi.available = false; if (pq[pi] === it && npOpen()) renderPlayer(); }
+    if (pq[pi] === it && npOpen() && (r.progress !== was.progress || r.done !== was.done)) { const s = $("#np-src"); if (s) s.innerHTML = dlLine(it); }
+    if (r.error && !was.error && pq[pi] === it) toast("The download stopped: " + r.error);
+    if ((r.done && (r.video_ready || r.video_error)) || r.error || r.active === false && n > 20) return;
+    watchDownload(it, n + 1);
+  }, n ? 3000 : 1500);
+}
+function dlLine(it) {
+  const r = DLS[it.mix_url];
+  if (!r || !r.active) return "Downloading… it plays as it comes in";
+  if (r.error) return "Streaming from the internet";
+  return r.done ? `${icon("check", 14)} Downloaded · playing your copy` : `Downloading ${r.progress || 0}% · playing as it comes in`;
 }
 let mixWait = null, mixWaitMs = 40000;
 function mixWatch(it, again) {                 // the internet is slow to send a mix: try once more, then stop and say so
@@ -3544,7 +3572,7 @@ function renderPlayer() {
   const it = pq[pi], p = $("#player"); if (!it || !(desk() ? dockShown() : $("#sheet").classList.contains("open") && $("#panel").classList.contains("np-panel"))) return;
   const pc = p.duration ? p.currentTime * 100 / p.duration : 0, up = pq.slice(pi + 1), lyr = npView === "lyrics";
   const qcls = it.q ? (it.q.tier === "lossless" ? "lossless" : qTier(it.q.quality)) : "";
-  const src = it.q ? `<span class="q ${qcls}">${esc(it.q.quality)}</span> ${esc(it.q.from)}` : (it.nd_id ? "From your library" : p.readyState < 3 && !p.paused ? "Getting it from the internet… a few seconds" : "Streaming from the internet");
+  const src = it.q ? `<span class="q ${qcls}">${esc(it.q.quality)}</span> ${esc(it.q.from)}` : (it.nd_id ? "From your library" : it._dl ? dlLine(it) : p.readyState < 3 && !p.paused ? "Getting it from the internet… a few seconds" : "Streaming from the internet");
   const btn = (k, on, fn, label, extra = "") => `<button class="${on ? "on" : ""}" onclick="${fn}" aria-label="${label}" title="${label}" ${extra}>${icon(k)}${on === "one" ? "<i>1</i>" : ""}</button>`;
   setHost(`<div class="grab"></div><div id="np" class="np${lyr ? " lyrmode" : ""}${p.paused ? " paused" : ""}${it.mix_url || vidShowing(it) ? " wide" : ""}">
     <div class="np-main"><div class="np-top"><button class="icon" onclick="closeNp()" aria-label="Close" title="Close">${icon("down")}</button>
@@ -3556,7 +3584,7 @@ function renderPlayer() {
     <div class="np-meta"><button class="icon nfm" onclick="notForMe()" aria-label="Not for me" title="Not for me: skip it and never cook or suggest it again">${icon("nope", 22)}</button>
       ${heart(it, "big")}<div class="t">${esc(it.title)}</div>
       <div class="s link" onclick="closeSheet(); openArtistByName(${esc(JSON.stringify((it.artist || "").split(/,| & | x | feat/i)[0].trim()))})">${esc(it.artist)}</div>
-      <div class="src-q">${src}</div>${chapLine(it)}</div>
+      <div class="src-q" id="np-src">${src}</div>${chapLine(it)}</div>
     <div class="seek-wrap np-sw"><input type="range" id="np-seek" min="0" max="100" step="0.1" value="${pc}" style="--pc:${pc}%" aria-label="Position"
       onpointerdown="this._drag=1" oninput="this.style.setProperty('--pc', this.value + '%'); const pl=$('#player'); $('#np-cur').textContent = mmss(this.value * (pl.duration || 0) / 100)"
       onchange="this._drag=0; const pl=$('#player'); if (pl.duration) pl.currentTime = this.value * pl.duration / 100"><span class="seek-marks" id="np-marks"></span></div>
@@ -3813,7 +3841,9 @@ vidEl.onerror = () => { if (!vidEl.getAttribute("src")) return; const id = vidEl
   const v = Object.entries(vidInfo).find(([k]) => k === id || "n" + k === id); if (v) v[1].available = false;
   toast("The video wouldn't play; carrying on with the audio"); renderPlayer(); };
 function vidInfoFor(it) {
-  if (it?.mix_url) return vidInfo[qid(it)] || (vidInfo[qid(it)] = {available: true, mix: true, stream: true, saved: false});
+  if (it?.mix_url) return vidInfo[qid(it)] || (vidInfo[qid(it)] = it._dl && !(DLS[it.mix_url] || {}).video_ready
+    ? {available: false, loading: true, mix: true, stream: true, saved: false, waitSound: true}     // after the sound is here
+    : {available: true, mix: true, stream: true, saved: false});
   if (!it?.nd_id || (!isLong(it) && !songVid())) return null;
   const have = vidInfo[it.nd_id];
   if (have && !(have.looking && !have._asking && Date.now() - (have._at || 0) > 4000)) return have;
@@ -3828,7 +3858,7 @@ function vidInfoFor(it) {
 const vidShowing = it => videoOn && npView !== "lyrics" && !!(vidInfo[it?.mix_url ? qid(it) : it?.nd_id] || {}).available;
 function npArt(it) {
   const v = vidInfoFor(it);
-  if (!v || !v.available) return artHTML(it, "np-art") + (v && v.loading && (it.mix_url || isLong(it)) ? `<div class="vid-row"><span class="vid-tg ghost"><span class="spin"></span>Looking for the video…</span></div>` : "");
+  if (!v || !v.available) return artHTML(it, "np-art") + (v && v.loading && (it.mix_url || isLong(it)) ? `<div class="vid-row"><span class="vid-tg ghost"><span class="spin"></span>${v.waitSound ? "The video comes on once the sound is here" : "Looking for the video…"}</span></div>` : "");
   const row = `<div class="vid-row"><button class="vid-tg${videoOn ? " on" : ""}" onclick="toggleVideo()" aria-pressed="${videoOn}">${icon("video", 17)}<span>${videoOn ? "Video on" : "Watch the video"}</span></button>
     ${videoOn && !v.saved && !v.stream ? `<button class="vid-tg ghost" onclick="saveVideo()" title="Keep a copy, so it plays without the internet">${v.saving ? `<span class="spin"></span>Saving…` : `${icon("dl", 16)}<span>Save it</span>`}</button>` : ""}
     ${videoOn && v.saved ? `<span class="vid-tg ghost">${icon("check", 16)}<span>Saved</span></span>` : ""}</div>
@@ -4186,11 +4216,24 @@ async function albumQueue() {
 /* ---------- you and your household ---------- */
 let me = null;
 const initial = n => esc((n || "?").trim()[0] || "?").toUpperCase();
+async function updateCheck() {                // Umculo was updated while this page stayed open (a phone keeps it for days)
+  if (!window.PAGE_V || window.UPD_SHOWN) return;
+  let r; try { r = await (await fetch("/api/me")).json(); } catch (e) { return; }
+  if (!r.version || r.version === window.PAGE_V) return;
+  const p = $("#player");
+  if (!pq.length || p.paused) return location.reload();             // nothing playing: just load the new version
+  window.UPD_SHOWN = true;
+  toast(`Umculo ${r.version} is ready: it loads the next time you pause`);
+  p.addEventListener("pause", () => setTimeout(() => { if ($("#player").paused) { saveQueue(); location.reload(); } }, 1500), {once: true});
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) updateCheck(); });
+setInterval(updateCheck, 10 * 60 * 1000);
 async function whoami() {
   let r; try { r = await fetch("/api/me"); } catch (e) { return offlineStart(); }   // no connection: what's on this phone
   if (r.status >= 500 && Object.keys(offStore().lists).length) return offlineStart();
   if (r.status === 401) return showLogin();
   me = await r.json();
+  if (!window.PAGE_V) window.PAGE_V = me.version || "";
   try { localStorage.setItem("umc_me", JSON.stringify(me)); } catch (e) {}
   getStreamKey(); partyFromLink(); loadSideLib();
   if (!rc && !$("#q").value.trim()) renderSearchHome();

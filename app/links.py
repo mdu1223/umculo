@@ -371,6 +371,9 @@ def dl_link(req):
     os.makedirs(out, exist_ok=True)
     if ref.get("direct"):
         return download_file(req, ref["url"], out)
+    shared = _shared_download(req, out)              # a mix from a web page: the one download the player also uses
+    if shared:
+        return shared
     with core._ydl() as y:
         info = y.extract_info(ref["url"], download=False)
     _s, label, tier, fmt, _ext = core._best_audio(info)
@@ -379,6 +382,30 @@ def dl_link(req):
     if not req["target"].get("cover") and thumb(info):
         req["target"]["cover"] = thumb(info)
     return core.dl_ytdlp(req)
+
+
+def _shared_download(req, out):
+    """Download and play (4.2.0): a mix from a web page is downloaded once (mixget), whether it's playing or not, and
+    filed from that. -> a copy to file, or "" (a song, a podcast file, a test, or the site refused: the usual download)."""
+    cand, ref = req["candidate"], req["candidate"]["ref"]
+    page = cand.get("page") or ref.get("url") or ""
+    if not cand.get("long") or ref.get("direct") or not page.startswith("http") or core.video.test_file():
+        return ""
+    d = core.mixget.start(page)
+    last = -1
+    while True:
+        core.mixget.wait_done(d, stop=lambda: req.get("cancel") or d.progress_changed(last))
+        if d.done or d.error or req.get("cancel"):
+            break
+        last = d.view()["progress"]
+        core.update(req, progress=min(last, 99), message=f"Downloading ({last}%)")
+    if not d.done or req.get("cancel"):
+        if d.error:
+            log("download and play: the usual download instead:", d.error)
+        return ""
+    label, tier = core.mixget.quality(d)
+    cand.update(quality=label, tier=tier)
+    return core.mixget.copy_for_library(d, out)
 
 
 def download_file(req, url, out):
@@ -708,10 +735,12 @@ def start_find(show, e, keep=False, auto=False, owner=None, get=None):
 
 
 def fetch_then_find(f):
-    """Download the mix, and listen for its songs at the same time from the stream (no waiting for the download)."""
+    """Download the mix (once: the player plays that same download), then listen to it for its songs."""
     if stream_source(f):
         f["fetching"] = True
-        fset(f, state="queued", message="Downloading the mix; listening for the songs starts in a moment")
+        if not core.video.test_file():
+            core.mixget.start(stream_source(f))      # before the song finder looks, so it listens to this download
+        fset(f, state="downloading", message="Downloading the mix · it plays as it comes in")
         FIND_POOL.submit(run_find, f)
     try:
         fetch_mix(f)
@@ -765,7 +794,7 @@ def fetch_mix(f, req=None):
         busy = lambda: f.get("state") in ("listening", "done")      # the listening has its own news to show
         if not busy():
             fset(f, state="downloading", message="Downloading the mix")
-        path = dl_link(req)
+        path = _from_download(f, req) or dl_link(req)
         final = core.file_into_library(path, req)
         core.request_scan()
         f["file"] = final
@@ -782,6 +811,30 @@ def fetch_mix(f, req=None):
             RUNNING_REQ.pop(f["id"], None)
             import shutil
             shutil.rmtree(os.path.join(core.CONFIG["staging"], req["id"]), ignore_errors=True)
+
+
+def _from_download(f, req):
+    """Download and play (4.2.0): the mix's one download, shared with the player. -> a copy to file, or "" (then the
+    usual download is used: a podcast, a test, or the site refused)."""
+    page = stream_source(f)
+    if not page or core.video.test_file() or (req["candidate"].get("ref") or {}).get("direct"):
+        return ""
+    d = core.mixget.start(page)
+    last = -1
+    while True:
+        core.mixget.wait_done(d, stop=lambda: f.get("cancel") or d.progress_changed(last))
+        if d.done or d.error or f.get("cancel"):
+            break
+        last = d.view()["progress"]
+        if f.get("state") not in ("listening", "done"):
+            fset(f, state="downloading", progress=min(last, 99), message=f"Downloading the mix ({last}%) · it plays as it comes in")
+    if not d.done or f.get("cancel"):
+        if d.error:
+            log("download and play: falling back to the usual download:", d.error)
+        return ""
+    label, tier = core.mixget.quality(d)
+    req["candidate"].update(quality=label, tier=tier)
+    return core.mixget.copy_for_library(d, os.path.join(core.CONFIG["staging"], req["id"]))
 
 
 def page_tracklist(page):
@@ -1256,6 +1309,8 @@ def run_find(f, started=False):
             FETCH_POOL.submit(_bg_fetch, f)
         if f.get("local"):
             src = f["local"]
+        elif page and core.mixget.get(page) and not core.mixget.get(page).error:
+            pass                                     # it's being downloaded (Download and play): listen to that, no second stream
         elif page:
             try:                                     # straight from the internet: only the bits listened to are fetched
                 src, hdrs, _ct = core.video.direct(page, core.mixfeed.AUDIO_FMT) if not os.environ.get("UMCULO_TEST_STREAMFIND") \

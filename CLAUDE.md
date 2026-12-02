@@ -82,6 +82,16 @@ mixes, and brings in music the user owns or has the right to download.
 - Find again: `find_again`, from the library copy, or `again_from_page` for mixes heard straight from the web.
   The old result stays until the new one is ready.
 
+## Download and play (`mixget.py`, 4.2.0)
+- One download per mix (`mixget.start`), in 10 MB ranges like yt-dlp, as M4A from YouTube (every phone plays it as
+  it is). The player is served from the file as it grows (`mixget.serve`: ranges, waits for parts not there yet).
+- `/api/mixstream?dl=1` starts it; any later request for that mix plays the download. `fetch_mix` files a copy into
+  the library (`links._from_download`); the song finder waits for it instead of opening its own stream.
+- Order, to keep YouTube from asking for bot checks: the sound first; the video only once the sound is here
+  (`video_ready`, then the player turns the video on by itself); the songs the finder hears after that. Mix detail
+  lookups step aside while a download runs (`mixget.busy()`).
+- The page checks the server's version (`/api/me` `version`) and reloads itself when nothing is playing.
+
 ## Wrong versions (`versions.py`)
 - Compares the library against catalogue previews (`songvideo.same_recording`).
 - A fix (`fix()`) downloads the right recording in the best quality available (`any_quality`); a better copy is
@@ -95,7 +105,7 @@ mixes, and brings in music the user owns or has the right to download.
 ## Checks before every commit
     python3 -m compileall -q app
     python3 test/page_check.py              # after editing index.html
-    bash test/run_api_tests.sh              # every suite must print PASS (26 suites)
+    bash test/run_api_tests.sh              # every suite must print PASS (27 suites)
 
 Screen tests:
 - Start a test server with mocks: `TEST_SHAZAM=1 TEST_MIXES=$PWD/test/mixes_fixture.json bash test/v20_env.sh
@@ -104,8 +114,8 @@ Screen tests:
 - Then run `node test/ui_<name>.js <screenshots-dir> http://localhost:<port> …`; each script's first lines give
   its arguments. They need Playwright with Chromium.
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,
-  `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`
-  (after `v27_player.py`).
+  `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`,
+  `ui_download` (both after `v27_player.py`).
 - `ui_v06`–`ui_v23`, `ui_search`, `ui_shots`, `ui_movein` are from 2.x and out of date.
 - Run screen tests one after another, not while `run_api_tests.sh` runs: they share test ports.
 - In a Playwright helper that takes arguments, pass them through (`p.evaluate(f, arg)`); dropping them

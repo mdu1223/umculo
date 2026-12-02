@@ -926,7 +926,7 @@ def handle_get(path, qs):
         return {"user": public(u, True) if u else None, "house": HOUSE["mode"], "accounts": bool(USERS),
                 "navidrome": "" if builtin() else core.CONFIG["navidrome_public"] or "", "server": core.CONFIG.get("public_url", ""),
                 "anywhere": PUBLIC["url"],
-                "builtin": builtin()}
+                "builtin": builtin(), "version": core.VERSION}
     if path == "/api/users":
         with LOCK:
             people = sorted(USERS.values(), key=lambda u: (u.get("role") != "admin", u["name"].lower()))

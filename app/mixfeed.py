@@ -278,6 +278,8 @@ def fill_details(items, limit=150):
         return
 
     def one(m):
+        if core.mixget.busy():                        # a mix is downloading: it goes first (these wait for the next build)
+            return
         try:
             with core._ydl({}) as y:
                 i = y.extract_info(m["url"], download=False, process=False) or {}
@@ -290,7 +292,7 @@ def fill_details(items, limit=150):
         except Exception as ex:  # noqa: BLE001
             core.log("mixes: no details for", m["url"], ex)
     import concurrent.futures as cf
-    with cf.ThreadPoolExecutor(max_workers=4) as pool:   # more at once slows the rest of the app while it runs
+    with cf.ThreadPoolExecutor(max_workers=2) as pool:   # gently: many at once makes YouTube ask for bot checks
         list(pool.map(one, want[:limit]))
     for m in items:                                   # the same mix can be on two shelves
         d = DETAILS.get(m["id"])
@@ -514,6 +516,12 @@ AUDIO_FMT = "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[ext=mp3]/besta
 
 def stream(h, qs, video=False):
     page = check_url((qs.get("u") or [""])[0])
+    if not video and not core.video.test_file():
+        # Download and play (4.2.0): one download of the mix, and the player is served from it as it comes in
+        if (qs.get("dl") or [""])[0] == "1" and core.users.can("download"):
+            core.mixget.start(page)
+        if core.mixget.serve(h, page):
+            return True
     rng = h.headers.get("Range") or ""
     if not video and rng in ("", "bytes=0-"):        # starting it (not a skip within a stream already playing from the site)
         lib = core.links.library_mix(page, (qs.get("t") or [""])[0][:300])
