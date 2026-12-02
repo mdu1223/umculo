@@ -305,7 +305,9 @@ def prepare(r, kbps, out_fmt="mp3"):
         args = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", r["path"], "-map", "0:a:0", "-vn"] + \
             (["-c:a", "libmp3lame", "-b:a", f"{kbps}k", "-f", "mp3"] if out_fmt == "mp3" else ["-c:a", "libopus", "-b:a", f"{kbps}k", "-f", "ogg"]) + [tmp]
         try:
-            subprocess.run(args, timeout=180, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # a few seconds for a song; a long mix needs longer (a 55-minute one took about 2 minutes)
+            subprocess.run(args, timeout=max(180, int((r["duration"] or 0) / 6)), check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             os.replace(tmp, final)
             return final
         except Exception as e:  # noqa: BLE001
@@ -314,6 +316,34 @@ def prepare(r, kbps, out_fmt="mp3"):
                 os.remove(tmp)
             return None
     
+
+
+PREPARING = set()
+
+
+def ready_copy(u, sid, can):
+    """Can the web player be sent this song at once, for a browser that plays `can` (e.g. "mp3,aac")? Yes when it
+    plays the file as it is, or the converted copy is ready. Otherwise the converting starts in the background
+    (a long mix takes a minute or two) and the answer is no for now."""
+    r = get_song_row(u, sid)
+    sq = core.subsonic.CFG["stream_quality"]
+    fmt, want = ("raw", 0) if sq == "best" else ("mp3", int(sq))
+    convert, kbps, out_fmt = plan(r, fmt, want, set(filter(None, (can or "").lower().split(","))) or None, network())
+    if not convert:
+        return True
+    kbps, out_fmt = kbps or 320, out_fmt or "mp3"
+    final = os.path.join(core.CONFIG["staging"], "transcode", f"{r['id']}.{int(r['mtime'])}.{kbps}.{out_fmt}")
+    if os.path.exists(final):
+        return True
+    if final not in PREPARING:
+        PREPARING.add(final)
+        def go():
+            try:
+                prepare(r, kbps, out_fmt)
+            finally:
+                PREPARING.discard(final)
+        threading.Thread(target=go, daemon=True).start()
+    return False
 
 
 def get_song_row(u, sid):

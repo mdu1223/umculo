@@ -1,4 +1,4 @@
-// v4.1.5/4.1.6: a mix that doesn't start says so (instead of "a few seconds" for ever), and a mix that finishes downloading
+// v4.1.5-4.1.7: a mix that doesn't start says so (instead of "a few seconds" for ever), and a mix that finishes downloading
 // while it streams carries on from your copy at the same second. Usage: node test/ui_mixlib.js OUT BASE user pass
 const { chromium, devices } = require('playwright');
 (async () => {
@@ -48,10 +48,13 @@ const { chromium, devices } = require('playwright');
   // 3. (4.1.6) downloaded without the song finder: the player looks for your copy itself and moves to it
   if (lib) {
     let looks = 0, streams = [];
-    await p.route('**/api/mixlib**', r => { looks++; r.fulfill({json: {nd_id: looks >= 2 ? lib.id : '', file: looks >= 2, find: null}}); });
+    await p.route('**/api/mixlib**', r => { looks++; r.fulfill({json: {nd_id: lib.id, file: true, find: null, ready: looks >= 3}}); });   // in the library, ready on the 3rd look
     await p.route('**/api/mixstream**', r => { streams.push(r.request().url()); r.fulfill({status: 302, headers: {Location: `/api/ndstream/${lib.id}?can=mp3`}}); });
     await p.evaluate(mix => { playList([{mix_url: mix, title: 'No finder mix', artist: 'DJ Test', duration: 3600}], 0); watchLibCopy(pq[pi], {url: mix, title: 'No finder mix'}); }, MIX);
-    await p.waitForFunction(() => pq[pi]._inLib, null, {timeout: 25000}).catch(() => probs.push(`didn't move to your copy without the song finder (asked ${looks} times)`));
+    await p.waitForTimeout(6500);                     // first look after 5 s: in the library, not ready yet
+    if (await p.evaluate(() => pq[pi]._inLib)) probs.push('moved to your copy before it was ready to start at once');
+    await p.waitForFunction(() => pq[pi]._inLib, null, {timeout: 30000}).catch(() => probs.push(`didn't move to your copy once it was ready (asked ${looks} times)`));
+    if (looks < 3) probs.push(`moved before the copy was ready (asked ${looks} times)`);
     await p.waitForTimeout(800);
     if (streams.length < 2) probs.push('the player did not ask for the mix again once your copy was there');
     if (!streams.every(u => /[?&]t=No%20finder%20mix/.test(u))) probs.push("the mix stream doesn't send the mix's title: " + streams[0]);

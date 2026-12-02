@@ -517,8 +517,11 @@ def stream(h, qs, video=False):
     rng = h.headers.get("Range") or ""
     if not video and rng in ("", "bytes=0-"):        # starting it (not a skip within a stream already playing from the site)
         lib = core.links.library_mix(page, (qs.get("t") or [""])[0][:300])
-        if lib.get("nd_id"):                         # it's in your library: play your copy, not the internet's
-            q = {"can": (qs.get("can") or [""])[0]}
+        can = (qs.get("can") or [""])[0]
+        # it's in your library: play your copy, not the internet's, once it can start at once (a mix an iPhone can't
+        # play as it is gets converted first: until then it keeps coming from the site)
+        if lib.get("nd_id") and can and core.server.ready_copy(core.users.current(), lib["nd_id"], can):
+            q = {"can": can}
             if qs.get("k"):
                 q["k"] = qs["k"][0]
             h.send_response(302)

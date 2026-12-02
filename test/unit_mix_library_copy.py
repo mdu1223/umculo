@@ -25,6 +25,9 @@ class H:
 proxied = []
 core.video = types.SimpleNamespace(proxy=lambda h, page, fmt, ctype=None: proxied.append(page), vfmt=lambda q: "v", quality=lambda qs: "")
 LIB = {}
+READY = {"v": True}
+core.server = types.SimpleNamespace(ready_copy=lambda u, sid, can: READY["v"])
+core.users = types.SimpleNamespace(current=lambda: {})
 core.links = types.SimpleNamespace(library_mix=lambda url, title: LIB.get(url, {"nd_id": "", "file": False, "find": None}))
 PAGE = "https://www.youtube.com/watch?v=AMZakUbu-uE"
 qs = {"u": [PAGE], "can": ["mp3,opus"]}
@@ -39,6 +42,13 @@ h = H("bytes=0-"); mixfeed.stream(h, qs)
 check(h.status == 302, "starting from the beginning with a Range header: your copy too")
 proxied.clear(); h = H("bytes=1048576-"); mixfeed.stream(h, qs)
 check(h.status is None and proxied == [PAGE], "a skip within a stream already playing from the site stays with the site")
+# 4.1.7: your copy that a phone can't play as it is is converted first; until it's ready the mix keeps coming from the site
+READY["v"] = False
+proxied.clear(); h = H(); mixfeed.stream(h, qs)
+check(h.status is None and proxied == [PAGE], "your copy isn't ready for this browser yet: still from the site, no waiting")
+READY["v"] = True
+proxied.clear(); h = H(); mixfeed.stream(h, {"u": [PAGE]})
+check(h.status is None and proxied == [PAGE], "a page that doesn't say what it plays (an old copy of the page) isn't sent a file it may not play")
 proxied.clear(); h = H(); mixfeed.stream(h, {**qs, "k": ["spk1"]})
 check("k=spk1" in h.sent.get("Location", ""), f"a speaker's stream key is kept: {h.sent}")
 proxied.clear(); h = H(); mixfeed.stream(h, qs, video=True)

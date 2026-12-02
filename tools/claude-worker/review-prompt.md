@@ -19,6 +19,11 @@ a fresh copy of main. Follow ~/.claude/CLAUDE.md and the repo's CLAUDE.md.
    - Download and play the shortest recommended mix (turn off "Find the songs", "Get the songs" and "Save the
      video"): it keeps playing, carries on from the library copy when the download finishes, and playing it again
      from "Pick up where you left off" plays the library copy. Then delete that mix again.
+   - Do the mix checks once more as an iPhone: the owner listens on an iPhone, whose Safari can't play Opus, so the
+     server converts the library copy first. Chromium plays Opus, so it hides this. Rewrite the page's `can=` on
+     /api/mixstream and /api/ndstream requests to `mp3,aac,flac` (Safari's list), and time how long the first
+     sound takes for a mix in the library (the 2 Dec failure: 55-minute Opus mix, "Getting it from the internet…"
+     for minutes). Over 10 s is a finding.
    Allowed: playing, downloading and deleting. Only delete what you downloaded in this check; never delete or change
    his existing music, playlists, likes, settings, accounts or keys. Pause playback at the end. List everything you
    played, downloaded and deleted in the summary. Anything slow, broken or confusing is a finding (fix it or report

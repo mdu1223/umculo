@@ -1662,7 +1662,11 @@ def view_find(f, full=False):
 
 def handle_get(path, qs):
     if path == "/api/mixlib":
-        return library_mix((qs.get("u") or [""])[0], (qs.get("t") or [""])[0])
+        r = library_mix((qs.get("u") or [""])[0], (qs.get("t") or [""])[0])
+        can = (qs.get("can") or [""])[0]
+        if can and r.get("nd_id"):                   # can this browser be sent your copy at once? (starts converting if not)
+            r["ready"] = core.server.ready_copy(core.users.current(), r["nd_id"], can)
+        return r
     if path == "/api/mixes":
         with LOCK:
             subs = sorted((s for s in SUBS.values() if core.users.mine(s)), key=lambda s: s["title"].lower())
