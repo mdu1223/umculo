@@ -59,9 +59,24 @@ PAGES.clear(); PAGES["topic"] = {"title": "Loveeeeeee Song", "channel": "Rihanna
 check(songvideo.candidates(song) == [], "a Topic channel's upload isn't a video")
 
 # 5. the page can't be looked at (YouTube asks if we're a bot): no video rather than maybe audio over a cover
-RESULTS[:] = [e("unknown", "Loveeeeeee Song", "Rihanna")]
+RESULTS[:] = [e("unknown", "Loveeeeeee Song", "Rihanna"), e("off4", "Rihanna - Loveeeeeee Song (Official Video)", "Rihanna")]
 PAGES.clear()
-check(songvideo.candidates(song) == [], "a candidate that couldn't be checked is left out")
+c = songvideo.candidates(song)
+check([x["page"][-4:] for x in c] == ["off4"], f"a candidate that couldn't be checked is left out: {c}")
+
+# 5b. ... and when nothing else is usable, that's "couldn't tell", not "no video": find() keeps what it had
+RESULTS[:] = [e("unknown", "Loveeeeeee Song", "Rihanna")]
+try:
+    songvideo.candidates(song); check(False, "nothing checkable should raise, not return no candidates")
+except RuntimeError:
+    pass
+old = {"song": True, "ok": True, "page": "https://www.youtube.com/watch?v=unknown", "vtitle": "Loveeeeeee Song",
+       "vchannel": "Rihanna", "matcher": 3, "at": time.time(), "offset": 1.0}
+video.SRC.clear(); video.SRC[song["path"]] = dict(old)
+video.save_src = lambda: None
+core.log = lambda *a, **k: None
+songvideo.find(song)
+check(video.SRC[song["path"]] == old, f"a video found before isn't dropped while YouTube refuses: {video.SRC[song['path']]}")
 
 # 6. an official video is used without an extra page lookup
 RESULTS[:] = [e("off3", "Rihanna - Loveeeeeee Song (Official Video)", "Rihanna")]
