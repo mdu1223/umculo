@@ -80,7 +80,7 @@ def candidates(row):
     q = f"{main_artist(row['artist'])} {core_title(row['title'], row['artist'])} official video"
     with core._ydl({"extract_flat": "in_playlist"}) as y:
         info = y.extract_info(f"ytsearch8:{q}", download=False) or {}
-    out, looked, checked = [], 0, 0
+    out, looked, checked, unsure = [], 0, 0, 0
     want = row["duration"] or 0
     for e in info.get("entries") or []:
         if not e or not e.get("id"):
@@ -101,12 +101,18 @@ def candidates(row):
             checked += 1
             m = meta(f"https://www.youtube.com/watch?v={e['id']}")
             if not m:
+                unsure += 1
                 continue                             # couldn't tell: better no video than audio over a cover
             e = {**e, **m}
         if is_art_track(e):
             continue                                 # audio over a cover is not a video
         out.append({"page": f"https://www.youtube.com/watch?v={e['id']}", "duration": d, "title": e.get("title") or "",
                     "channel": e.get("channel") or e.get("uploader") or "", "said": said})
+    if not out and unsure:
+        # Nothing usable, but some pages couldn't be checked (YouTube refusing for a while): that isn't "no video".
+        # Raising makes find() try again later instead of remembering "No official video" for a week, which would
+        # also drop a video that was found before and is only being checked again.
+        raise RuntimeError(f"couldn't check {unsure} possible video(s)")
     out.sort(key=lambda c: not c["said"])            # "Official Video" in the title first, then in search order
     return out[:2]
 
