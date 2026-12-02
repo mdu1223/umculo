@@ -501,6 +501,19 @@ AUDIO_FMT = "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[ext=mp3]/besta
 
 def stream(h, qs, video=False):
     page = check_url((qs.get("u") or [""])[0])
+    rng = h.headers.get("Range") or ""
+    if not video and rng in ("", "bytes=0-"):        # starting it (not a skip within a stream already playing from the site)
+        lib = core.links.library_mix(page, "")
+        if lib.get("nd_id"):                         # it's in your library: play your copy, not the internet's
+            q = {"can": (qs.get("can") or [""])[0]}
+            if qs.get("k"):
+                q["k"] = qs["k"][0]
+            h.send_response(302)
+            h.send_header("Location", f"/api/ndstream/{lib['nd_id']}?{urllib.parse.urlencode(q)}")
+            h.send_header("Cache-Control", "no-store")
+            h.send_header("Content-Length", "0")
+            h.end_headers()
+            return True
     core.video.proxy(h, page, core.video.vfmt(core.video.quality(qs)) if video else AUDIO_FMT, "video/mp4" if video else None)
     return True
 

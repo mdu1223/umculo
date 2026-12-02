@@ -3040,7 +3040,7 @@ function niceMsg(m) {                          // download errors from the sourc
 }
 function srcFor(it) {                         // the stream key lets AirPlay, Chromecast and the DJ's songs in a shared room play
   const k = it._k || streamKey;
-  if (it.mix_url) return `/api/mixstream?u=${encodeURIComponent(it.mix_url)}`;      // a mix from the internet, playing while it downloads
+  if (it.mix_url) return `/api/mixstream?u=${encodeURIComponent(it.mix_url)}&can=${CAN}${k ? "&k=" + k : ""}`;   // a mix from the internet (your copy, once it's in your library)
   return it.nd_id ? `/api/ndstream/${it.nd_id}?can=${CAN}${k ? "&k=" + k : ""}` : `/api/stream/${it.deezer_id}${k ? "?k=" + k : ""}`;
 }
 /* gapless and crossfade: the next song loads in a second player and takes over the moment this one ends */
@@ -3224,11 +3224,29 @@ function playAt(fade) {
     p.src = srcFor(it);
     bindPlayer(it, saved);
   }
+  if (it.mix_url) { it._stuck = false; mixWatch(it); }
   p.play().catch(() => {});
   $("#mini").classList.add("on"); miniFor(it);
   $("#mini-s").textContent = (it.nd_id ? "Loading… " : "Finding the best copy… ") + it.artist; setPP(false);
   saveQueue(); markPlaying();
   if (npOpen()) { renderPlayer(); if (npView === "lyrics") { npView = "next"; showLyrics(); } }
+}
+function toLibCopy(it) {                     // the mix finished downloading while it streamed: the same second, from your copy
+  const p = $("#player"); if (p._item !== it || !it.mix_url) return;
+  const t = p.currentTime, playing = !p.paused;
+  p._seekTo = t > 1 ? t : null; p.src = srcFor(it) + "&v=" + Date.now(); if (playing) p.play().catch(() => {});
+}
+let mixWait = null, mixWaitMs = 40000;
+function mixWatch(it, again) {                 // the internet is slow to send a mix: try once more, then stop and say so
+  clearTimeout(mixWait);
+  mixWait = setTimeout(() => {
+    const p = $("#player"); if (pq[pi] !== it || p._item !== it || p.paused || p.readyState >= 3) return;
+    if (!again) { const t = p.currentTime; p._seekTo = t > 1 ? t : null; p.src = srcFor(it) + "&v=" + Date.now(); p.play().catch(() => {}); return mixWatch(it, true); }
+    p.pause(); p.removeAttribute("src"); p.load(); it._stuck = true;
+    $("#mini-s").textContent = "Didn't start · tap play to try again"; setPP(true);
+    toast(`${it.title} didn't start: the site is slow to send it right now. Tap play to try again.`);
+    if (npOpen()) renderPlayer();
+  }, mixWaitMs);
 }
 function bindPlayer(it, startAt) {
   const p = $("#player"); let lastT = 0, lastSave = 0, resumed = !startAt;
@@ -3661,7 +3679,7 @@ async function loadChap(it) {
   if (!r && was?.tracks?.length) { was._busy = false; was._at = Date.now(); return; }   // a refresh that failed keeps the list it had
   r = r || {state: "none", tracks: []};
   r._at = Date.now(); chapCache[chapKey(it)] = r; chapIdx = -2; if (pq[pi] === it) setTimeout(renderMarks, 0);
-  if (it._find && r.file && !it._inLib) { it._inLib = true; if (pq[pi] === it && npOpen()) toast("The mix is in your library now"); }
+  if (it._find && r.file && !it._inLib) { it._inLib = true; if (pq[pi] === it) { toLibCopy(it); if (npOpen()) toast("The mix is in your library now: playing your copy"); } }
   if (was && was.tracks && r.tracks.length > was.tracks.length && was.state !== "loading" && pq[pi] === it) {
     const nw = r.tracks.filter(t => !was.tracks.some(o => o.title === t.title && o.artist === t.artist));
     if (nw.length === 1) toast(`Heard: ${nw[0].artist} – ${nw[0].title}`); else if (nw.length) toast(`${plural(nw.length, "more song")} found in this mix`);
