@@ -7,7 +7,7 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 DIR=${WORKER_DIR:-/opt/claude-worker}
 SUBNET=${WORKER_SUBNET:-172.30.250.0/24}
 UPDATE=${UMCULO_UPDATE_SCRIPT:-/root/umculo-update.sh}
-REVIEW_AT=${REVIEW_AT:-04:17}
+REVIEW_AT=${REVIEW_AT:-00:30}   # server time (UTC): 02:30 in South Africa, before anyone listens
 
 [ "$(id -u)" = 0 ] || { echo "Run as root (sudo bash $0)"; exit 1; }
 command -v docker >/dev/null || { echo "Docker isn't installed"; exit 1; }

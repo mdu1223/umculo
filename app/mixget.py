@@ -8,6 +8,7 @@ hasn't arrived yet is waited for), the finished file goes into the library, and 
 start only once the sound is safely here.
 
 GET /api/mixget?u=<page>   -> {"active", "have", "total", "done", "error", "video_ready", "video_progress"}
+POST /api/mixget/video     {u}   try the video again (after it gave up)
 POST /api/clientlog        {event, detail}   the web player tells the server what went wrong on the phone (stalls, errors)
 
 4.4.0: the video is downloaded too, once the sound is here (picture only; with its sound when "Save the video" was asked
@@ -51,12 +52,14 @@ class Download:
         self.total = self.have = 0
         self.done, self.error, self.video_ready, self.video_error = False, "", False, ""
         self.video_path, self.video_progress, self.want_save, self.video_with_sound = "", 0, False, False
+        self.video_wait, self.forgotten = "", False
         self.started = self.last_read = time.time()
         self.cond = threading.Condition()
 
     def view(self):
         return {"active": True, "have": self.have, "total": self.total, "done": self.done, "error": self.error,
                 "video_ready": self.video_ready, "video_error": self.video_error, "video_progress": self.video_progress,
+                "video_wait": self.video_wait,
                 "progress": int(self.have * 100 / self.total) if self.total else 0}
 
     def progress_changed(self, last):
@@ -175,8 +178,40 @@ def saved_video(page):
     return ""
 
 
+VIDEO_WAITS = [30, 60, 120, 240]   # after a bot check, try the video again this much later (about 7 minutes in all)
+
+
+def _video_once(d):
+    """One go at the video (its format, then the download). -> True when it's here; raises on failure."""
+    q = core.video.quality()
+    _u, _h, ctype = core.video.direct(d.page, core.video.vfmt(q))
+    if ctype in AUDIO_ONLY:                          # a sound-only site (Hearthis, Mixcloud): its "best" is the sound again
+        d.bump(video_error="No video for this mix", video_wait="")
+        return False
+    with_sound = d.want_save                         # "Save the video": its sound too, so that same file is kept
+    fmt = core.video.save_fmt(q) if with_sound else core.video.vfmt(q)
+    stem = os.path.join(os.path.dirname(d.path), os.path.splitext(os.path.basename(d.path))[0] + "-video")
+
+    def hook(x):
+        tot = x.get("total_bytes") or x.get("total_bytes_estimate") or 0
+        if x.get("status") == "downloading" and tot:
+            d.bump(video_progress=max(d.video_progress, min(99, int((x.get("downloaded_bytes") or 0) * 100 / tot))), video_wait="")
+    with core._ydl({"skip_download": False, "format": fmt, "merge_output_format": "mp4", "outtmpl": stem + ".%(ext)s",
+                    "progress_hooks": [hook], "overwrites": True, "noplaylist": True}) as y:
+        y.extract_info(d.page, download=True)
+    folder = os.path.dirname(stem)
+    got = next((os.path.join(folder, f) for f in os.listdir(folder)
+                if f.startswith(os.path.basename(stem) + ".") and f.endswith(".mp4")), "")
+    if not got:
+        raise RuntimeError("the video didn't download as mp4")
+    d.bump(video_path=got, video_progress=100, video_ready=True, video_with_sound=with_sound, video_wait="")
+    log(f"{d.page}: the video is here ({os.path.getsize(got) // 1048576} MB, {int(time.time() - d.started)} s after starting)")
+    return True
+
+
 def _video_ready(d):
-    """The sound is here: now the video, downloaded once (the player shows it from here and turns it on by itself)."""
+    """The sound is here: now the video, downloaded once (the player shows it from here and turns it on by itself).
+    YouTube's bot checks come and go: after one it waits and tries again (4.4.1: the first refusal ended it)."""
     try:
         if core.video.test_file():
             d.bump(video_path=core.video.test_file(), video_progress=100, video_ready=True, video_with_sound=True)
@@ -185,39 +220,32 @@ def _video_ready(d):
         if sv:
             d.bump(video_path=sv, video_progress=100, video_ready=True, video_with_sound=True)
             return
-        q = core.video.quality()
-        _u, _h, ctype = core.video.direct(d.page, core.video.vfmt(q))
-        if ctype in AUDIO_ONLY:                      # a sound-only site (Hearthis, Mixcloud): its "best" is the sound again
-            return d.bump(video_error="No video for this mix")
-        with_sound = d.want_save                     # "Save the video": its sound too, so that same file is kept
-        fmt = core.video.save_fmt(q) if with_sound else core.video.vfmt(q)
-        stem = os.path.join(os.path.dirname(d.path), os.path.splitext(os.path.basename(d.path))[0] + "-video")
-
-        def hook(x):
-            tot = x.get("total_bytes") or x.get("total_bytes_estimate") or 0
-            if x.get("status") == "downloading" and tot:
-                d.bump(video_progress=max(d.video_progress, min(99, int((x.get("downloaded_bytes") or 0) * 100 / tot))))
-        for attempt in range(3):
+        for attempt in range(len(VIDEO_WAITS) + 1):
             try:
-                with core._ydl({"skip_download": False, "format": fmt, "merge_output_format": "mp4", "outtmpl": stem + ".%(ext)s",
-                                "progress_hooks": [hook], "overwrites": True, "noplaylist": True}) as y:
-                    y.extract_info(d.page, download=True)
-                break
+                _video_once(d)
+                return
             except Exception as ex:  # noqa: BLE001
-                if not BOT.search(str(ex)) or attempt == 2:
+                if not BOT.search(str(ex)) or attempt == len(VIDEO_WAITS) or d.forgotten:
                     raise
-                log("the video: the site asked for a bot check; trying again in", 20 * (attempt + 1), "s")
-                time.sleep(20 * (attempt + 1))
-        folder = os.path.dirname(stem)
-        got = next((os.path.join(folder, f) for f in os.listdir(folder)
-                    if f.startswith(os.path.basename(stem) + ".") and f.endswith(".mp4")), "")
-        if not got:
-            raise RuntimeError("the video didn't download as mp4")
-        d.bump(video_path=got, video_progress=100, video_ready=True, video_with_sound=with_sound)
-        log(f"{d.page}: the video is here ({os.path.getsize(got) // 1048576} MB, {int(time.time() - d.started)} s after starting)")
+                w = VIDEO_WAITS[attempt]
+                log(f"the video: YouTube asked for a bot check; trying again in {w} s")
+                d.bump(video_wait=f"YouTube is busy: trying again in {w // 60} min" if w >= 60 else f"YouTube is busy: trying again in {w} s")
+                time.sleep(w)
     except Exception as ex:  # noqa: BLE001
         log(f"{d.page}: no video:", str(ex)[:200])
-        d.bump(video_error="The video isn't available right now (the site is busy)" if BOT.search(str(ex)) else "No video for this mix")
+        d.bump(video_wait="", video_error="No video right now: YouTube is busy" if BOT.search(str(ex)) else "No video for this mix")
+
+
+def video_again(page):
+    """'Try again' on the player's video button, after it gave up."""
+    d = get(core.mixfeed.check_url(page))
+    if not d or not d.done:
+        raise LookupError("That mix isn't downloading here")
+    if d.video_ready or (not d.video_error):
+        return d.view()
+    d.bump(video_error="", video_wait="", video_progress=0)
+    threading.Thread(target=_video_ready, args=(d,), daemon=True).start()
+    return d.view()
 
 
 def want_saved(page):
@@ -348,6 +376,8 @@ def forget(page):
     with LOCK:
         d = DL.pop(key(page), None)
         WANT_SAVE.discard(key(page))
+    if d:
+        d.forgotten = True                           # a video still trying again stops
     folder = os.path.join(core.CONFIG["staging"], "mixget")
     for path in ((d.path, d.video_path) if d else ()):
         if path and os.path.dirname(path) == folder and os.path.exists(path):
@@ -375,6 +405,8 @@ def clientlog(b):
 def handle_post(path, b):
     if path == "/api/clientlog":
         return clientlog(b or {})
+    if path == "/api/mixget/video":
+        return video_again((b or {}).get("u") or "")
     return None
 
 

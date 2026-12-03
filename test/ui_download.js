@@ -74,6 +74,28 @@ const { chromium, devices } = require('playwright');
   if (st2.showing || st2.vsrc) probs.push('already playing, then Download: the video kept streaming alongside the download');
   await p.evaluate(() => { $('#player').loop = false; });
 
+  // 2b. (4.4.1) YouTube is busy: the button says it's trying again, then offers "Try again", which brings the video
+  await p.unroute('**/api/mixget**');
+  let phase = 'wait', retried = 0;
+  await p.route('**/api/mixget**', r => { const base = {active: true, progress: 100, done: true, have: 10, total: 10, video_progress: 0};
+    r.fulfill({json: phase === 'wait' ? {...base, video_ready: false, video_wait: 'YouTube is busy: trying again in 30 s'}
+      : phase === 'gave up' ? {...base, video_ready: false, video_error: 'No video right now: YouTube is busy'}
+      : {...base, video_ready: true, video_progress: 100}}); });
+  await p.route('**/api/mixget/video', r => { retried++; phase = 'ready'; r.fulfill({json: {active: true, done: true, video_ready: false, video_progress: 0}}); });
+  await p.evaluate(mix => { MIXES['yt:d3'] = {id: 'yt:d3', url: mix + '3', title: 'Busy mix', channel: 'Test Sounds', duration: 3600, thumb: '', source: 'YouTube'};
+    videoOn = false; mixGet('yt:d3', document.body); $('#player').loop = true; }, MIX);
+  await p.waitForFunction(() => /YouTube is busy: trying again/.test(($('#vid-wait') || {}).textContent || ''), null, {timeout: 12000})
+    .catch(async () => probs.push('busy: no "trying again" on the video button: ' + await p.evaluate(() => ($('#vid-wait') || {}).textContent)));
+  await shot('download-video-busy');
+  phase = 'gave up';
+  await p.waitForSelector('#vid-wait button:has-text("Try again")', {timeout: 12000}).catch(() => probs.push('gave up: no "Try again" button (the video row vanished)'));
+  await shot('download-video-try-again');
+  if (await p.$('#vid-wait button:has-text("Try again")')) await p.click('#vid-wait button:has-text("Try again")');
+  await p.waitForFunction(() => vidShowing(pq[pi]), null, {timeout: 15000}).catch(() => probs.push('"Try again" did not bring the video'));
+  if (retried !== 1) probs.push(`"Try again" asked the server ${retried} times`);
+  await p.evaluate(() => { $('#player').loop = false; });
+  await p.unroute('**/api/mixget/video');
+
   // 3. Umculo was updated while the page stayed open: it loads the new version once nothing is playing
   await p.route('**/api/me', async r => { const res = await r.fetch(); const j = await res.json(); r.fulfill({json: {...j, version: '9.9.9'}}); });
   const toastSeen = p.waitForFunction(() => /is ready: it loads the next time you pause/.test($('#toast').textContent), null, {timeout: 8000}).then(() => true).catch(() => false);

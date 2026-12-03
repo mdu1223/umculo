@@ -897,6 +897,7 @@ body.watch #dock .np-art{cursor:pointer}
 /* 4.4: the video button fills up as the mix's video downloads (after the sound), then it comes on by itself */
 .vid-tg.fill{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 38%,transparent) var(--p,0%),var(--chip) var(--p,0%));
   transition:background .6s linear;font-variant-numeric:tabular-nums;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.vid-wait-row{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
 </style>
 </head>
 <body>
@@ -3291,9 +3292,9 @@ function watchDownload(it, n = 0) {           // the status line, and the video 
       vi.available = true; vi.loading = false;
       if (!videoOn) { videoOn = true; store.set("umc_video", true); }
       if (pq[pi] === it && npOpen()) { toast("The video is ready"); renderPlayer(); }
-    } else if (r.video_error && vi && vi.loading) { vi.loading = false; vi.available = false; if (pq[pi] === it && npOpen()) renderPlayer(); }
+    } else if (r.video_error && vi && vi.loading && !/busy/.test(r.video_error)) { vi.loading = false; vi.available = false; if (pq[pi] === it && npOpen()) renderPlayer(); }
     if (pq[pi] === it && npOpen() && (r.progress !== was.progress || r.done !== was.done)) { const s = $("#np-src"); if (s) s.innerHTML = dlLine(it); }
-    if (pq[pi] === it && !r.video_ready && (r.video_progress !== was.video_progress || r.done !== was.done || r.video_error !== was.video_error)) {
+    if (pq[pi] === it && !r.video_ready && (r.video_progress !== was.video_progress || r.done !== was.done || r.video_error !== was.video_error || r.video_wait !== was.video_wait)) {
       const w = $("#vid-wait"); if (w) w.outerHTML = vidWait(it); }
     if (r.error && !was.error && pq[pi] === it) toast("The download stopped: " + r.error);
     if ((r.done && (r.video_ready || r.video_error)) || r.error || r.active === false && n > 20) return;
@@ -3302,8 +3303,17 @@ function watchDownload(it, n = 0) {           // the status line, and the video 
 }
 function vidWait(it) {                         // the video button, filling up as the video downloads
   const r = DLS[it.mix_url] || {}, pc = r.done ? Math.max(2, r.video_progress || 0) : 0;
-  const t = !r.done ? "The video comes once the sound is here" : r.video_error ? esc(r.video_error) : `Getting the video… ${pc}%`;
-  return `<span id="vid-wait" class="vid-tg ghost fill" style="--p:${pc}%" role="progressbar" aria-valuenow="${pc}" aria-valuemin="0" aria-valuemax="100">${icon("video", 17)}<span>${t}</span></span>`;
+  if (r.video_error) return `<span id="vid-wait" class="vid-wait-row"><span class="vid-tg ghost">${icon("video", 17)}<span>${esc(r.video_error)}</span></span>${
+    /busy/.test(r.video_error) ? `<button class="vid-tg" onclick="videoAgain(this)">Try again</button>` : ""}</span>`;
+  const t = !r.done ? "The video comes once the sound is here" : r.video_wait ? esc(r.video_wait) : `Getting the video… ${pc}%`;
+  return `<span id="vid-wait" class="vid-tg ghost fill" style="--p:${pc}%" role="progressbar" aria-valuenow="${pc}" aria-valuemin="0" aria-valuemax="100">${r.video_wait ? `<span class="spin"></span>` : icon("video", 17)}<span>${t}</span></span>`;
+}
+async function videoAgain(btn) {                // the video gave up (YouTube busy): one more go
+  const it = pq[pi]; if (!it?.mix_url) return;
+  try { DLS[it.mix_url] = await api("/api/mixget/video", {method: "POST", body: JSON.stringify({u: it.mix_url})}); }
+  catch (e) { return toast(e.message); }
+  const w = $("#vid-wait"); if (w) w.outerHTML = vidWait(it);
+  watchDownload(it);
 }
 function dlLine(it) {
   const r = DLS[it.mix_url];
@@ -3369,7 +3379,7 @@ function bindPlayer(it, startAt) {
       artwork: (it.cover_big || it.cover) ? [{src: new URL(it.cover_big || it.cover, location.href).href, sizes: "512x512"}] : []});
     const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) {} };
     it._lockK = it._lockSongs = undefined;         // played again: the lock screen is worked out afresh (lockTick)
-    h("play", () => p.play()); h("pause", () => p.pause()); h("nexttrack", () => mixJump(1)); h("previoustrack", () => mixJump(-1));
+    h("play", () => p.play()); h("pause", () => { p._userPause = true; p.pause(); }); h("nexttrack", () => mixJump(1)); h("previoustrack", () => mixJump(-1));
     h("seekto", e => { p.currentTime = e.seekTime; });
     h("seekbackward", e => { p.currentTime = Math.max(0, p.currentTime - (e.seekOffset || 15)); });
     h("seekforward", e => { p.currentTime = Math.min(p.duration || 0, p.currentTime + (e.seekOffset || 30)); });

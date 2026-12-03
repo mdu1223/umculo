@@ -287,6 +287,9 @@ def run_save(path, page):
             while not d.video_ready and not d.video_error and not d.error:
                 SAVING[path]["progress"] = d.video_progress
                 time.sleep(2)
+        if d and d.video_error and "busy" in d.video_error:     # YouTube kept refusing: don't ask it again straight away
+            SAVING[path] = {"state": "failed", "message": "YouTube is busy, so the video couldn't be saved. Try Save it again later.", "progress": 0}
+            return
         if d and d.video_ready and d.video_with_sound and d.video_path and os.path.exists(d.video_path):
             shutil.copyfile(d.video_path, out + ".part")
             os.replace(out + ".part", out)

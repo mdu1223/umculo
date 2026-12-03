@@ -54,7 +54,11 @@ URL = f"http://127.0.0.1:{srv.server_address[1]}/mix.m4a"
 # the parts of Umculo the download uses
 LINKS = []
 BOTS = {"n": 0}
+VBOTS = {"n": 0}                                    # bot checks on the video only (the sound already got through)
 def direct(page, fmt):
+    if fmt != mixfeed.AUDIO_FMT and VBOTS["n"] > 0:
+        VBOTS["n"] -= 1
+        raise RuntimeError("ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot")
     if BOTS["n"] > 0:
         BOTS["n"] -= 1
         raise RuntimeError("ERROR: [youtube] x: Sign in to confirm you’re not a bot")
@@ -315,6 +319,46 @@ vmod.run_save(save_to, PV2)
 check(open(vmod.sidecar(save_to), "rb").read() == b"VIDEO-" + PV2.encode() and len(YDL) == n_ydl and vmod.SAVING[save_to]["state"] == "saved",
       f"saving the video uses the download (no second download): {vmod.SAVING[save_to]}")
 check(not mixget.busy(), "nothing left downloading")
+
+# 12a. (4.4.1) YouTube's bot checks on the video come and go: it waits and tries again (the first refusal ended it)
+mixget.VIDEO_WAITS = [0.2, 0.2, 0.2]
+waits_seen = []
+real_bump = mixget.Download.bump
+def spy_bump(self, **kw):
+    if kw.get("video_wait"): waits_seen.append(kw["video_wait"])
+    return real_bump(self, **kw)
+mixget.Download.bump = spy_bump
+VBOTS["n"] = 2                                        # the format check is refused twice, then it works
+PB = "https://www.youtube.com/watch?v=BOTBOTBOT01"
+db = mixget.start(PB); mixget.wait_done(db)
+for _ in range(200):
+    if db.video_ready or db.video_error: break
+    time.sleep(0.05)
+check(db.video_ready and len(waits_seen) >= 2 and "YouTube is busy: trying again" in waits_seen[0], f"refused twice, then the video came: {db.view()} {waits_seen}")
+check(db.view()["video_wait"] == "", "the 'trying again' note is cleared once it's here")
+VBOTS["n"] = 99                                       # refused every time: gives up with a plain message
+PB2 = "https://www.youtube.com/watch?v=BOTBOTBOT02"
+db2 = mixget.start(PB2); mixget.wait_done(db2)
+for _ in range(300):
+    if db2.video_ready or db2.video_error: break
+    time.sleep(0.05)
+check(db2.video_error == "No video right now: YouTube is busy" and not db2.video_ready, f"refused every time: says so: {db2.video_error!r}")
+VBOTS["n"] = 0                                        # 'Try again' once YouTube lets it
+v = mixget.handle_post("/api/mixget/video", {"u": PB2})
+for _ in range(200):
+    if db2.video_ready: break
+    time.sleep(0.05)
+check(db2.video_ready and not db2.video_error, f"'Try again' brought the video: {db2.view()}")
+VBOTS["n"] = 99
+PB3 = "https://www.youtube.com/watch?v=BOTBOTBOT03"
+mixget.VIDEO_WAITS = [1.0, 1.0, 1.0]
+db3 = mixget.start(PB3); mixget.wait_done(db3); time.sleep(0.3)
+n_before = len(YDL) + LINKS.count(PB3)
+mixget.forget(PB3); time.sleep(1.5)
+check(db3.forgotten and not db3.video_ready, "a deleted mix's video stops trying")
+VBOTS["n"] = 0
+mixget.VIDEO_WAITS = [30, 60, 120, 240]
+mixget.Download.bump = real_bump
 
 # 12b. a deleted mix: its download goes too (nightly review 3 Dec: it played on from the download for 3 hours, and
 #      downloading it again "finished" in 2 s from the old copy)
