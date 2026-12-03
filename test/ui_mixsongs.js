@@ -46,6 +46,33 @@ const { chromium, devices } = require('playwright');
   await p.evaluate(() => mixJump(1)); await p.waitForTimeout(800);
   if (await p.evaluate(() => pi) !== 1) probs.push('next on an ordinary song no longer goes to the next song in the queue');
 
+  // 2b. (4.5.1) like the song playing in the mix, from the mini player and the "now in this mix" line
+  const asked = [], likes = [];
+  await p.route('**/api/liked?**', r => { const q = new URL(r.request().url()).searchParams; asked.push(q.get('t'));
+    r.fulfill({json: q.get('t') === 'Third Song' ? {id: 'kthird00000', liked: true} : {id: '', liked: false}}); });
+  await p.route('**/api/like', r => { const b = r.request().postDataJSON(); likes.push(b);
+    r.fulfill({json: {ok: true, id: 'ksecond0000', value: b.value, getting: true}}); });
+  await p.evaluate(s => { playList([{nd_id: s.id, title: 'Test Mix 055', artist: 'Test Sounds', duration: 3600}], 0); const a = $('#player'); a.loop = false; }, lib);
+  await p.waitForFunction(() => $('#player').readyState >= 2 && chapCache[chapKey(pq[pi])]?.tracks?.length === 3, null, {timeout: 15000});
+  await p.evaluate(() => { const a = $('#player'); a.pause(); a.currentTime = 2.2; });
+  await p.waitForTimeout(900);
+  const heart = () => p.evaluate(() => { const b = $('#mini-like'); return b ? {hidden: b.hidden, on: b.classList.contains('on'), title: b.title} : null; });
+  let h = await heart();
+  if (!h || h.hidden || !/Second Song/.test(h.title) || h.on) probs.push('the mini player has no heart for the song playing in the mix: ' + JSON.stringify(h));
+  await p.click('#mini-like'); await p.waitForTimeout(500);
+  h = await heart();
+  if (!likes.length || likes[0].title !== 'Second Song' || likes[0].artist !== 'Artist B' || likes[0].value !== 1) probs.push('the heart did not like the song in the mix: ' + JSON.stringify(likes));
+  if (!h.on) probs.push('the heart did not fill after liking');
+  await p.evaluate(() => { $('#player').currentTime = 4.2; }); await p.waitForTimeout(900);
+  h = await heart();
+  if (!/Third Song/.test(h.title) || !h.on || !asked.includes('Third Song')) probs.push('the heart does not follow to the next song (already liked there): ' + JSON.stringify([h, asked]));
+  await p.evaluate(() => openPlayer()); await p.waitForTimeout(800);
+  const rowHeart = await p.evaluate(() => { const b = document.querySelector('.np-chap-row .mix-like'); return b ? {on: b.classList.contains('on'), drawn: b.innerHTML.length > 0} : null; });
+  if (!rowHeart || !rowHeart.drawn || !rowHeart.on) probs.push('no (filled) heart on the player\'s "now in this mix" line: ' + JSON.stringify(rowHeart));
+  await shot('mix-like');
+  await p.evaluate(() => closeSheet());
+  await p.unroute('**/api/liked?**'); await p.unroute('**/api/like');
+
   // 3. the sleep timer: at the end of the song playing in the mix
   await p.evaluate(s => { playList([{nd_id: s.id, title: 'Test Mix 055', artist: 'Test Sounds', duration: 3600}], 0); $('#player').loop = true; openPlayer(); }, lib);
   await p.waitForFunction(() => $('#player').readyState >= 2 && chapCache[chapKey(pq[pi])]?.tracks?.length === 3, null, {timeout: 15000});

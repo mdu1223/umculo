@@ -898,6 +898,10 @@ body.watch #dock .np-art{cursor:pointer}
 .vid-tg.fill{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 38%,transparent) var(--p,0%),var(--chip) var(--p,0%));
   transition:background .6s linear;font-variant-numeric:tabular-nums;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
 .vid-wait-row{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* 4.5.1: like the song playing in a mix, from the mini player and the "now in this mix" line */
+.mix-like.on{color:var(--accent)}
+.np-chap-row{display:flex;align-items:center;gap:6px}.np-chap-row .np-chap{flex:1;min-width:0}
+.np-chap-row .mix-like{flex:none}
 </style>
 </head>
 <body>
@@ -1009,6 +1013,7 @@ body.watch #dock .np-art{cursor:pointer}
   <div class="mini-ctl">
     <button class="icon desk-only" onclick="toggleShuffle(); renderMiniDesk()" id="mini-shuf" aria-label="Shuffle" title="Shuffle (S)"></button>
     <button class="icon desk-only" onclick="prevTrack()" aria-label="Previous" title="Previous"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+    <button class="icon mix-like" id="mini-like" onclick="miniLike()" aria-label="Like" title="Like" hidden></button>
     <button class="icon" id="mini-pp" onclick="togglePlay()" aria-label="Pause"></button>
     <button class="icon" onclick="nextTrack()" aria-label="Next" title="Next"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
     <button class="icon desk-only" onclick="cycleRepeat(); renderMiniDesk()" id="mini-rep" aria-label="Repeat" title="Repeat (R)"></button>
@@ -3254,7 +3259,7 @@ function playAt(fade) {
   if (it.mix_url) { it._stuck = false; mixWatch(it); mixKnown(it); }
   if (isLong(it)) setTimeout(() => { if (pq[pi] === it) chapFor(it); }, 1500);
   p.play().catch(() => {});
-  $("#mini").classList.add("on"); miniFor(it);
+  $("#mini").classList.add("on"); miniFor(it); likeNowK = null; likeNowTick(it);
   $("#mini-s").textContent = (it.nd_id ? "Loading… " : "Finding the best copy… ") + it.artist; setPP(false);
   saveQueue(); markPlaying();
   if (npOpen()) { renderPlayer(); if (npView === "lyrics") { npView = "next"; showLyrics(); } }
@@ -3373,7 +3378,7 @@ function bindPlayer(it, startAt) {
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } }
     if (npView === "lyrics") syncLyrics(); else { if (videoOn) vidSync(); chapTick(); }
     const r = $("#np-seek"); if (r && !r._drag) { r.value = pc; r.style.setProperty("--pc", pc + "%"); $("#np-cur").textContent = mmss(p.currentTime); $("#np-dur").textContent = "-" + mmss(Math.max(0, (p.duration || 0) - p.currentTime)); }
-    lockTick(it); sleepTick(it);
+    lockTick(it); sleepTick(it); likeNowTick(it);
     if ("mediaSession" in navigator && p.duration && navigator.mediaSession.setPositionState) try { navigator.mediaSession.setPositionState({duration: p.duration, playbackRate: p.playbackRate, position: Math.min(p.currentTime, p.duration)}); } catch (e) {} };
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({title: it.title, artist: it.artist, album: it.album || "",
@@ -3454,6 +3459,36 @@ function restoreQueue() {
   $("#mini").classList.add("on"); miniFor(it); $("#mini-s").textContent = it.artist + " · tap play to carry on"; setPP(true);
   renderMiniDesk(); if (window.miniSeekTick) miniSeekTick(p);
 }
+/* a heart for the song playing now: in a mix, the song playing in it (as heard by the song finder); else the song */
+let likeNowK = null;
+function likeTarget(it) {
+  if (!it) return null;
+  if (isLong(it)) { const c = chapCache[chapKey(it)]; if (!c?.tracks?.length) return null;
+    const x = c.tracks[chapAt(c, $("#player").currentTime)]; return x && x.artist && x.title ? {artist: x.artist, title: x.title} : null; }
+  return it.nd_id || it.deezer_id ? it : null;
+}
+function likeNowTick(it) {
+  const x = likeTarget(it), k = x ? songK(x) + "|" + (x.nd_id || x.deezer_id || "") : "";
+  if (k === likeNowK) { if (document.querySelector(".mix-like:empty")) paintLikeNow(); return; }   // the player was redrawn
+  likeNowK = k; window.LIKE_NOW = x;
+  paintLikeNow();
+  if (x && !likeId(x)) api(`/api/liked?a=${encodeURIComponent(x.artist)}&t=${encodeURIComponent(x.title)}`).then(r => {
+    if (r.id) { LIKEKEY[songK(x)] = r.id; if (r.liked) LIKES.liked.add(r.id); }
+    if (window.LIKE_NOW === x) paintLikeNow(); }).catch(() => {});
+}
+function likeNowState() { const x = window.LIKE_NOW, id = x ? likeId(x) : ""; return {x, on: !!id && LIKES.liked.has(id)}; }
+function likeNowBtn() {                        // drawn already filled in (a paused player sends no ticks to paint it)
+  const {x, on} = likeNowState(); if (!x) return "";
+  const t = esc((on ? "Unlike " : "Like ") + x.artist + " – " + x.title);
+  return `<button class="icon mix-like${on ? " on" : ""}" onclick="miniLike()" aria-pressed="${on}" title="${t}" aria-label="${t}">${HEART(on).replace('width="20" height="20"', 'width="22" height="22"')}</button>`;
+}
+function paintLikeNow() {
+  const {x, on} = likeNowState();
+  document.querySelectorAll(".mix-like").forEach(b => { b.hidden = !x; if (!x) return;
+    b.innerHTML = HEART(on).replace('width="20" height="20"', 'width="22" height="22"'); b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on); b.title = on ? `Unlike ${x.artist} – ${x.title}` : `Like ${x.artist} – ${x.title}`; b.setAttribute("aria-label", b.title); });
+}
+async function miniLike() { const x = window.LIKE_NOW; if (!x) return; await likeIt(x); paintLikeNow(); }
 function miniFor(it) {
   const a = $("#mini-art"); const c = it.cover || it.cover_big;
   a.innerHTML = c ? `<img src="${esc(c)}" alt="" onerror="this.parentNode.innerHTML=ph(${esc(JSON.stringify({artist: it.artist || ""}))})">` : ph(it);
@@ -3805,7 +3840,7 @@ const chapTime = x => x.t != null ? hms(x.t) : x.about != null ? "~" + hms(x.abo
 function chapLine(it) {
   const c = chapFor(it); if (!c || !c.tracks?.length) return "";
   const k = chapAt(c, $("#player").currentTime), x = c.tracks[k];
-  return `<div class="np-chap" id="np-chap" onclick="npView='next'; renderPlayer(); document.querySelector('.chap.on')?.scrollIntoView({behavior:'smooth', block:'center'})">${x ? `${icon("queue", 15)}<span>${esc(x.artist)} – ${esc(x.title)}</span>` : ""}</div>`;
+  return `<div class="np-chap-row"><div class="np-chap" id="np-chap" onclick="npView='next'; renderPlayer(); document.querySelector('.chap.on')?.scrollIntoView({behavior:'smooth', block:'center'})">${x ? `${icon("queue", 15)}<span>${esc(x.artist)} – ${esc(x.title)}</span>` : ""}</div>${x ? likeNowBtn() : ""}</div>`;
 }
 function chapHTML(it) {
   const c = chapFor(it); if (!c || c.state === "loading") return "";

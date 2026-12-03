@@ -6,6 +6,7 @@
   Not for me - never suggested again, left out of every Cook, and skipped by smart mixes.
 
 GET  /api/likes                 -> {"liked": ["n<song id>", "d<deezer id>"...], "disliked": [...]}
+GET  /api/liked?a=<artist>&t=<title> -> {"id", "liked"}   a song known by name (playing in a mix): liked?
 POST /api/like  {nd_id | deezer_id, artist, title, value: 1 | 0 | -1}
 
 Smart mixes (made from your library, fresh every time you open them):
@@ -233,9 +234,31 @@ def smart(mid):
     return {"id": mid, "name": name, "comment": sub, "smart": True, "songs": view_rows(u, rows[:200])}
 
 
+def liked_by_name(artist, title):
+    """Is this song (known by name: a song playing in a mix) liked? -> {"id", "liked"}. A like by name, or the library's
+    copy starred (the heart on the mini player while a mix plays)."""
+    artist, title = (artist or "")[:200], (title or "")[:300]
+    if not (artist and title):
+        raise ValueError("Which song?")
+    k = core.song_key(artist, title)
+    with fy().LOCK:
+        x = fy().S()["likes"].get(k)
+    if x:
+        return {"id": ident(x.get("nd_id"), x.get("deezer_id"), k), "liked": True}
+    hit = core.index_get(artist, title)                # yours already: starred?
+    if hit:
+        srv = core.server
+        r = srv.db.q(f"SELECT id FROM song WHERE path=? AND {srv.lib_sql(me())}", (hit["path"],), one=True)
+        if r:
+            return {"id": "n" + r["id"], "liked": r["id"] in set(starred_ids(me()))}
+    return {"id": "", "liked": False}
+
+
 def handle_get(path, _qs):
     if path == "/api/likes":
         return state()
+    if path == "/api/liked":
+        return liked_by_name((_qs.get("a") or [""])[0], (_qs.get("t") or [""])[0])
     if path == "/api/smart":
         return {"mixes": smart_list()}
     m = re.match(r"^/api/smart/([\w-]+)$", path)
