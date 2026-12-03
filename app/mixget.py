@@ -33,6 +33,7 @@ KEEP = 3 * 3600               # a finished download's working copy is kept this 
 BOT = re.compile(r"confirm you.re not a bot|Sign in to confirm|HTTP Error 429", re.I)
 EXT = {"audio/mp4": "m4a", "audio/m4a": "m4a", "audio/mpeg": "mp3", "audio/webm": "webm", "audio/ogg": "ogg",
        "audio/opus": "opus", "audio/aac": "aac"}
+AUDIO_ONLY = {"audio/mpeg", "audio/mp4", "audio/ogg"}   # what video.direct says for an mp3 / m4a / opus file: no picture
 
 
 def log(*a):
@@ -185,6 +186,9 @@ def _video_ready(d):
             d.bump(video_path=sv, video_progress=100, video_ready=True, video_with_sound=True)
             return
         q = core.video.quality()
+        _u, _h, ctype = core.video.direct(d.page, core.video.vfmt(q))
+        if ctype in AUDIO_ONLY:                      # a sound-only site (Hearthis, Mixcloud): its "best" is the sound again
+            return d.bump(video_error="No video for this mix")
         with_sound = d.want_save                     # "Save the video": its sound too, so that same file is kept
         fmt = core.video.save_fmt(q) if with_sound else core.video.vfmt(q)
         stem = os.path.join(os.path.dirname(d.path), os.path.splitext(os.path.basename(d.path))[0] + "-video")

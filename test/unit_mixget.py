@@ -60,7 +60,10 @@ def direct(page, fmt):
         raise RuntimeError("ERROR: [youtube] x: Sign in to confirm you’re not a bot")
     if fmt == mixfeed.AUDIO_FMT:
         LINKS.append(page)                        # the sound's link (the video's is asked for after the sound is here)
-    return URL + f"?v={len(LINKS)}", {}, "audio/mp4"
+    if fmt != mixfeed.AUDIO_FMT and page in NO_VIDEO:
+        return URL + "?sound-only", {}, "audio/mpeg"   # a sound-only site: the video format falls back to the mp3
+    return URL + f"?v={len(LINKS)}", {}, "video/mp4" if fmt != mixfeed.AUDIO_FMT else "audio/mp4"
+NO_VIDEO = set()
 core.video = types.SimpleNamespace(LOCK=threading.Lock(), URLS={}, direct=direct, test_file=lambda: "", vfmt=lambda q: "v", quality=lambda qs=None: "")
 core.mixfeed = mixfeed
 mixfeed.core = core
@@ -209,6 +212,17 @@ for _ in range(50):
     time.sleep(0.05); v = mixget.handle_get("/api/mixget", {"u": [PAGE]})
 check(v["done"] and v["progress"] == 100 and v["video_ready"], f"status: done, 100%, the video ready: {v}")
 check(mixget.handle_get("/api/mixget", {"u": ["https://www.youtube.com/watch?v=QQQQQQQQQQQ"]}) == {"active": False}, "no download of it: not active")
+
+# 9b. a sound-only site (Hearthis): no "video ready", so the player doesn't stream the mp3 a second time as a picture
+HT = "https://hearthis.at/someone/a-mix/"
+NO_VIDEO.add(HT)
+dh = mixget.start(HT)
+mixget.wait_done(dh)
+for _ in range(50):
+    if dh.video_ready or dh.video_error:
+        break
+    time.sleep(0.05)
+check(not dh.video_ready and dh.video_error == "No video for this mix", f"a sound-only mix has no video: {dh.view()}")
 
 # 10. the song finder's side (links): it uses the same download, and files a copy
 f = {"id": "f1", "entry": {"page": PAGE}, "state": "queued"}
