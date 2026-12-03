@@ -74,6 +74,15 @@ real_have = mixfeed.have_titles
 mixfeed.have_titles = lambda u: {mixfeed.norm("Iron Rodds Beats Mix")}
 items = mixfeed.feed()["shelves"][0]["items"]
 check([x["have"] for x in items] == [True, False], f"downloaded since the list was made: yours: {items}")
+# 4.3.0: a mix downloading right now carries its progress, for its card
+class _D:
+    done, error = False, ""
+    def view(self): return {"progress": 40}
+core.mixget = types.SimpleNamespace(serve=lambda h, page: False, start=lambda page: None,
+                                    get=lambda url: _D() if url == "https://www.youtube.com/watch?v=bbbbbbbbbbb" else None)
+mixfeed.CACHE["u1"]["shelves"][0]["items"][1]["url"] = "https://www.youtube.com/watch?v=bbbbbbbbbbb"
+items = mixfeed.feed()["shelves"][0]["items"]
+check(items[1].get("dl") == {"progress": 40, "done": False} and items[0].get("dl") is None, f"a downloading mix's card has its progress: {[x.get('dl') for x in items]}")
 mixfeed.have_titles = real_have
 
 # 4.1.6: the site asks for a bot check: a clear "busy" answer, not a server error

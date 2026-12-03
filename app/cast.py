@@ -137,7 +137,12 @@ def speakers():
     if not (CFG["url"] and CFG["token"]):
         return {"ready": False, "speakers": []}
     out, off = [], []
-    for s in ha("GET", "/api/states"):
+    try:
+        states = ha("GET", "/api/states")
+    except (OSError, ValueError) as ex:              # Home Assistant is off, restarting or its token changed: say so
+        core.log("speakers: Home Assistant can't be reached:", ex)
+        return {"ready": True, "speakers": [], "error": "Home Assistant can't be reached right now. Check it's running, then try again."}
+    for s in states:
         e = s.get("entity_id", "")
         if not e.startswith("media_player."):
             continue

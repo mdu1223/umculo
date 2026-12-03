@@ -339,6 +339,12 @@ def refresh(user_id, u):
     threading.Thread(target=go, daemon=True).start()
 
 
+def dl_state(m):
+    """A mix being downloaded right now (Download and play): how far it has got, for its card."""
+    d = core.mixget.get(m["url"]) if m.get("url") else None
+    return {"progress": d.view()["progress"], "done": d.done} if d and not d.error and not d.done else None
+
+
 def have_titles(u):
     """The mixes in your library and the ones the song finder has, as title keys (a quick look, every time)."""
     srv = core.server
@@ -359,7 +365,7 @@ def feed():
     p = PREFS.get(i) or {}
     hidden, muted = set(p.get("hidden") or []), {x.lower() for x in p.get("muted") or []}
     have = have_titles(u)                            # downloaded since the list was made: yours now
-    shelves = [{**s, "items": [{**m, "have": m.get("have") or norm(m["title"]) in have} for m in s["items"]
+    shelves = [{**s, "items": [{**m, "have": m.get("have") or norm(m["title"]) in have, "dl": dl_state(m)} for m in s["items"]
                                if m["id"] not in hidden and (m["channel"] or "").lower() not in muted]}
                for s in c["shelves"]]
     return {"shelves": [s for s in shelves if s["items"]], "building": c["building"], "at": c["at"],

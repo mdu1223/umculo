@@ -892,6 +892,8 @@ body.watch #dock .np-art{cursor:pointer}
 @keyframes up{from{transform:translateY(40px);opacity:.4}}
 .ctx.bottom button{height:48px;font-size:15px}
 .ym-sub .icon{width:40px!important;height:40px;flex:none;padding:0!important;justify-content:center}.ym-sub b{flex:1;font-size:16px}
+/* 4.3: a mix downloading right now shows its progress on its card, where "Yours" goes once it is in */
+.mxc-src.dl{left:auto;right:6px;background:var(--accent);color:#1b0c02;display:inline-flex;align-items:center;gap:3px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -2057,12 +2059,28 @@ function released(ts) {                        // "today", "3 days ago", "2 week
   return new Date(ts * 1000).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"});
 }
 const isNew = ts => ts && Date.now() / 1000 - ts < 7 * 86400;
+let dlBadgeT = null;
+function dlBadges() {                          // mix cards downloading right now: their percentage, then "Yours"
+  clearTimeout(dlBadgeT);
+  const els = [...document.querySelectorAll("[data-dl]")]; if (!els.length) return;
+  dlBadgeT = setTimeout(async () => {
+    for (const el of els) {
+      if (!el.isConnected) continue;
+      let r; try { r = await api(`/api/mixget?u=${encodeURIComponent(el.dataset.dl)}`); } catch (e) { continue; }
+      const m = Object.values(MIXES).find(x => x.url === el.dataset.dl);
+      if (r.done || !r.active || r.error) { if (r.done && m) { m.have = true; m.dl = null; }
+        el.outerHTML = r.done ? `<span class="mxc-src have">${icon("check", 12)} Yours</span>` : ""; }
+      else { el.innerHTML = `${icon("dl", 12)} ${r.progress || 0}%`; if (m) m.dl = {progress: r.progress, done: false}; }
+    }
+    dlBadges();
+  }, 3000);
+}
 function mixCard(m) {
-  MIXES[m.id] = m;
+  MIXES[m.id] = m; if (m.dl && !m.dl.done) setTimeout(dlBadges, 0);
   const pos = store.get("umc_pos_m" + m.url, 0), prog = pos > 30 && m.duration ? Math.min(100, pos * 100 / m.duration) : 0;
   return `<div class="mxc" role="button" tabindex="0" oncontextmenu="mixCtx(event, '${m.id}')" onclick="mixOpen('${m.id}')" onkeydown="if(event.key==='Enter')mixOpen('${m.id}')" onpointerenter="clearTimeout(this._w); this._w = setTimeout(() => mixWarm('${m.id}'), 350)" onpointerleave="clearTimeout(this._w)">
     <div class="mxc-th">${m.thumb ? `<img loading="lazy" src="${esc(m.thumb)}" alt="" onerror="this.remove()">` : ""}<span class="mxc-dur">${hms(m.duration)}</span>
-      ${m.source !== "YouTube" ? `<span class="mxc-src">${esc(m.source)}</span>` : ""}${m.have ? `<span class="mxc-src have">${icon("check", 12)} Yours</span>` : ""}
+      ${m.source !== "YouTube" ? `<span class="mxc-src">${esc(m.source)}</span>` : ""}${m.dl && !m.dl.done ? `<span class="mxc-src dl" data-dl="${esc(m.url)}">${icon("dl", 12)} ${m.dl.progress || 0}%</span>` : m.have ? `<span class="mxc-src have">${icon("check", 12)} Yours</span>` : ""}
       <button class="mxc-play" onclick="event.stopPropagation(); mixPlayNow('${m.id}')" aria-label="Play now" title="Play now">${PP_PLAY.replace(/24/g, "22")}</button>
       ${prog ? `<span class="mxc-prog"><i style="width:${prog}%"></i></span>` : ""}</div>
     <button class="mxc-more" onclick="event.stopPropagation(); mixCtx(event, '${m.id}')" aria-label="More" title="More">${icon("more", 18)}</button>
@@ -3229,6 +3247,7 @@ function playAt(fade) {
     bindPlayer(it, saved);
   }
   if (it.mix_url) { it._stuck = false; mixWatch(it); }
+  if (isLong(it)) setTimeout(() => { if (pq[pi] === it) chapFor(it); }, 1500);
   p.play().catch(() => {});
   $("#mini").classList.add("on"); miniFor(it);
   $("#mini-s").textContent = (it.nd_id ? "Loading… " : "Finding the best copy… ") + it.artist; setPP(false);
@@ -3319,12 +3338,14 @@ function bindPlayer(it, startAt) {
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } }
     if (npView === "lyrics") syncLyrics(); else { if (videoOn) vidSync(); chapTick(); }
     const r = $("#np-seek"); if (r && !r._drag) { r.value = pc; r.style.setProperty("--pc", pc + "%"); $("#np-cur").textContent = mmss(p.currentTime); $("#np-dur").textContent = "-" + mmss(Math.max(0, (p.duration || 0) - p.currentTime)); }
+    lockTick(it); sleepTick(it);
     if ("mediaSession" in navigator && p.duration && navigator.mediaSession.setPositionState) try { navigator.mediaSession.setPositionState({duration: p.duration, playbackRate: p.playbackRate, position: Math.min(p.currentTime, p.duration)}); } catch (e) {} };
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({title: it.title, artist: it.artist, album: it.album || "",
       artwork: (it.cover_big || it.cover) ? [{src: new URL(it.cover_big || it.cover, location.href).href, sizes: "512x512"}] : []});
     const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) {} };
-    h("play", () => p.play()); h("pause", () => p.pause()); h("nexttrack", nextTrack); h("previoustrack", prevTrack);
+    it._lockK = it._lockSongs = undefined;         // played again: the lock screen is worked out afresh (lockTick)
+    h("play", () => p.play()); h("pause", () => p.pause()); h("nexttrack", () => mixJump(1)); h("previoustrack", () => mixJump(-1));
     h("seekto", e => { p.currentTime = e.seekTime; });
     h("seekbackward", e => { p.currentTime = Math.max(0, p.currentTime - (e.seekOffset || 15)); });
     h("seekforward", e => { p.currentTime = Math.min(p.duration || 0, p.currentTime + (e.seekOffset || 30)); });
@@ -3336,7 +3357,7 @@ const store = {get(k, d) { try { const v = localStorage.getItem(k); return v ===
 if (canFade) xfade = store.get("umc_xfade", 0);
 vidQ = store.get("umc_vq", ""); masterVol = store.get("umc_vol", 1); for (const el of [$("#player"), $("#player2")]) try { el.volume = masterVol; } catch (e) {}
 let shuffleOn = store.get("umc_shuffle", false), repeatMode = store.get("umc_repeat", "off"), keepCook = store.get("umc_keepcook", "local");
-let cooking = false, sleepAt = 0, sleepEnd = false, sleepTimer = null, unshuffled = null;
+let cooking = false, sleepAt = 0, sleepEnd = false, sleepTimer = null, unshuffled = null, sleepSong = null;
 const LONG = 10 * 60;                         // DJ mixes and episodes: remember where you were, allow faster playback
 const canDL = () => !!(me?.user?.is_admin || me?.user?.perms?.download === "yes");
 const songVid = () => !!store.get("umc_songvid", false);          // per device: not everyone has the data
@@ -3464,19 +3485,29 @@ function cookSheet() {
     <h2>When the queue ends</h2><div class="pick3">${k("local", "Keep cooking", "from your music")}${k("new", "Keep cooking", "songs you don't know")}${k("off", "Stop", "at the last song")}</div>`);
 }
 function setSleep(min) {
-  clearTimeout(sleepTimer); sleepAt = 0; sleepEnd = false;
+  clearTimeout(sleepTimer); sleepAt = 0; sleepEnd = false; sleepSong = null;
   if (min === "end") sleepEnd = true;
+  else if (min === "song") { const it = pq[pi], t = $("#player").currentTime, next = mixSpots(it).find(v => v > t + 0.5);
+    if (next != null) sleepSong = {q: qid(it), until: next}; else sleepEnd = true; }      // the last song: the end of the mix
   else if (min) { sleepAt = Date.now() + min * 60000; sleepTimer = setTimeout(() => { fadeOutAndPause(); sleepAt = 0; updateSleep(); }, min * 60000); }
-  toast(!min ? "Sleep timer off" : min === "end" ? "Stopping after this song" : `Stopping in ${min} minutes`); updateSleep(); renderPlayer();
+  toast(!min ? "Sleep timer off" : min === "end" ? "Stopping after this song" : min === "song" ? "Stopping after this song in the mix" : `Stopping in ${min} minutes`); updateSleep(); renderPlayer();
 }
-function fadeOutAndPause() {                  // gently, where the browser allows changing the volume
+function fadeOutAndPause(ms = 3000) {         // gently, where the browser allows changing the volume
   const p = $("#player"), v0 = p.volume; let k = 0;
-  const t = setInterval(() => { k++; try { p.volume = Math.max(0, v0 * (1 - k / 20)); } catch (e) {} if (k >= 20) { clearInterval(t); p.pause(); try { p.volume = v0; } catch (e) {} toast("Sleep timer: goodnight"); } }, 150);
+  const t = setInterval(() => { k++; try { p.volume = Math.max(0, v0 * (1 - k / 20)); } catch (e) {} if (k >= 20) { clearInterval(t); p.pause(); try { p.volume = v0; } catch (e) {} toast("Sleep timer: goodnight"); } }, ms / 20);
 }
-function updateSleep() { const b = $("#np-sleep"); if (b) b.classList.toggle("on", !!(sleepAt || sleepEnd)); }
-function sleepLeft() { return sleepEnd ? "after this song" : sleepAt ? Math.max(1, Math.round((sleepAt - Date.now()) / 60000)) + " min" : ""; }
+function updateSleep() { const b = $("#np-sleep"); if (b) b.classList.toggle("on", !!(sleepAt || sleepEnd || sleepSong)); }
+function sleepLeft() { return sleepEnd ? "after this song" : sleepSong ? "after this song in the mix" : sleepAt ? Math.max(1, Math.round((sleepAt - Date.now()) / 60000)) + " min" : ""; }
+function sleepTick(it) {                       // stopping at the end of the song playing in the mix
+  if (!sleepSong) return;
+  if (sleepSong.q !== qid(it)) { sleepSong = null; updateSleep(); return; }    // another song or mix: that timer was for the mix
+  const left = sleepSong.until - $("#player").currentTime;
+  if (left <= 3) { sleepSong = null; updateSleep(); fadeOutAndPause(Math.max(300, left * 1000)); }   // silent as the next one starts
+}
 function sleepSheet() {
-  const o = [[0, "Off"], [15, "15 minutes"], [30, "30 minutes"], [45, "45 minutes"], [60, "1 hour"], ["end", "End of this song"]];
+  const it = pq[pi], inMix = it && isLong(it) && mixSpots(it).length >= 2;
+  const o = [[0, "Off"], [15, "15 minutes"], [30, "30 minutes"], [45, "45 minutes"], [60, "1 hour"],
+    ...(inMix ? [["song", "End of this song in the mix"], ["end", "End of the mix"]] : [["end", "End of this song"]])];
   setPanel(`<div class="grab"></div><div class="np-sub"><button class="icon" onclick="renderPlayer()" aria-label="Back">${icon("down")}</button><div class="t">Sleep timer</div><span></span></div>
     ${sleepLeft() ? `<div class="muted" style="margin:0 4px 10px">Stopping ${sleepAt ? "in " : ""}${sleepLeft()}.</div>` : ""}
     <div class="menu">${o.map(([v, t]) => `<button onclick="setSleep(${JSON.stringify(v)})">${t}</button>`).join("")}</div>`);
@@ -3598,7 +3629,7 @@ function renderPlayer() {
       <button class="${lyr ? "on" : ""}" onclick="showLyrics()">${icon("lyrics")}<span>Lyrics</span></button>
       <button class="${!lyr ? "on" : ""}" onclick="npView='next'; renderPlayer(); document.querySelector('.np-up')?.scrollIntoView({behavior:'smooth'})">${icon("queue")}<span>Up next</span></button>
       <button class="${keepCook !== "off" ? "lit" : ""}" onclick="cookSheet()">${icon("cook")}<span>Cook</span></button>
-      <button id="np-sleep" class="${sleepAt || sleepEnd ? "on" : ""}" onclick="sleepSheet()">${icon("moon")}<span>${sleepLeft() || "Sleep"}</span></button>
+      <button id="np-sleep" class="${sleepAt || sleepEnd || sleepSong ? "on" : ""}" onclick="sleepSheet()">${icon("moon")}<span>${sleepLeft() || "Sleep"}</span></button>
       ${it.mix_url ? mixActBtn(it) : it.nd_id || it.owned ? `<button disabled class="have">${icon("check")}<span>In library</span></button>` : `<button onclick="keepIt()">${icon("dl")}<span>Download</span></button>`}</div></div>
     <div class="np-side">${lyr ? `<div style="text-align:right;margin:-4px 0 4px"><button class="btn small ghost" onclick="openStage('karaoke')">${icon("full", 15)} Karaoke</button></div><div id="np-lyr" class="lyr"><div class="empty small"><span class="spin"></span></div></div>`
       : `<div class="np-up">${(c => c ? `<div class="np-mix">${c}</div>` : "")(chapHTML(it))}<div class="np-uph"><h2>Up next${up.length ? ` <span class="count">${up.length}</span>` : ""}</h2>${up.length ? `<button class="link" onclick="clearUpcoming()">Clear</button>` : ""}</div>
@@ -3783,6 +3814,35 @@ function chapTick() {
   const line = $("#np-chap"), x = c.tracks[k];
   if (line) line.innerHTML = x ? `${icon("queue", 15)}<span>${esc(x.artist)} – ${esc(x.title)}</span>` : "";
   document.querySelectorAll(".chap").forEach(el => el.classList.toggle("on", +el.dataset.ci === k));
+}
+/* the lock screen, AirPods and the car: in a mix with its songs found, the song playing in it shows (the mix as the
+   album), and next / previous jump to the next or previous song in the mix instead of skipping the whole mix */
+const mixSpots = it => { const c = it && chapCache[chapKey(it)];
+  return [...new Set((c?.tracks || []).map(x => x.t ?? x.about).filter(v => v != null))].sort((a, b) => a - b); };
+function mixJump(dir) {
+  const it = pq[pi], p = $("#player"), at = isLong(it) ? mixSpots(it) : [];
+  if (at.length < 2) return dir > 0 ? nextTrack() : prevTrack();
+  const t = p.currentTime;
+  if (dir > 0) { const n = at.find(v => v > t + 1); return n != null ? chapSeek(n) : nextTrack(); }
+  const cur = [...at].reverse().find(v => v <= t + 1);
+  if (cur != null && t - cur > 5) return chapSeek(cur);                 // back to the start of this song first
+  const prev = [...at].reverse().find(v => v < (cur ?? t) - 1);
+  return prev != null ? chapSeek(prev) : t > 5 ? chapSeek(0) : prevTrack();
+}
+function lockTick(it) {
+  if (!("mediaSession" in navigator) || !isLong(it)) return;
+  const c = chapCache[chapKey(it)]; if (!c?.tracks?.length) return;
+  const k = chapAt(c, $("#player").currentTime), x = c.tracks[k], key = k + "|" + (x ? x.artist + x.title : "");
+  if (key === it._lockK) return;                 // the same song (the finder may still rename it: then it updates)
+  it._lockK = key;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({title: x ? x.title : it.title, artist: x ? x.artist : it.artist, album: it.title,
+      artwork: (it.cover_big || it.cover) ? [{src: new URL(it.cover_big || it.cover, location.href).href, sizes: "512x512"}] : []});
+    if (mixSpots(it).length >= 2 && !it._lockSongs) {                  // song buttons, not 15-second skips, on the lock screen
+      it._lockSongs = true;
+      for (const a of ["seekbackward", "seekforward"]) try { navigator.mediaSession.setActionHandler(a, null); } catch (e) {}
+    }
+  } catch (e) {}
 }
 function chapSeek(t) { const p = $("#player"); p.currentTime = t; if (p.paused) p.play().catch(() => {}); chapIdx = -2; chapTick(); }
 async function findChapters(again) {

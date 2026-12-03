@@ -90,6 +90,9 @@ mixes, and brings in music the user owns or has the right to download.
 - Order, to keep YouTube from asking for bot checks: the sound first; the video only once the sound is here
   (`video_ready`, then the player turns the video on by itself); the songs the finder hears after that. Mix detail
   lookups step aside while a download runs (`mixget.busy()`).
+- Mixes on the lock screen (4.3.0): `lockTick` shows the song playing in the mix (the mix as the album); the lock
+  screen's next / previous (`mixJump`) jump between its songs, with the 15-second skips turned off for that mix.
+  Sleep timer "End of this song in the mix" (`sleepSong`) fades out to end exactly where the next song starts.
 - The page checks the server's version (`/api/me` `version`) and reloads itself when nothing is playing.
 
 ## Wrong versions (`versions.py`)
@@ -105,7 +108,7 @@ mixes, and brings in music the user owns or has the right to download.
 ## Checks before every commit
     python3 -m compileall -q app
     python3 test/page_check.py              # after editing index.html
-    bash test/run_api_tests.sh              # every suite must print PASS (27 suites)
+    bash test/run_api_tests.sh              # every suite must print PASS (28 suites)
 
 Screen tests:
 - Start a test server with mocks: `TEST_SHAZAM=1 TEST_MIXES=$PWD/test/mixes_fixture.json bash test/v20_env.sh
@@ -115,7 +118,7 @@ Screen tests:
   its arguments. They need Playwright with Chromium.
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,
   `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`,
-  `ui_download` (both after `v27_player.py`).
+  `ui_download`, `ui_mixsongs` (all three after `v27_player.py`). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
 - `ui_v06`–`ui_v23`, `ui_search`, `ui_shots`, `ui_movein` are from 2.x and out of date.
 - Run screen tests one after another, not while `run_api_tests.sh` runs: they share test ports.
 - In a Playwright helper that takes arguments, pass them through (`p.evaluate(f, arg)`); dropping them

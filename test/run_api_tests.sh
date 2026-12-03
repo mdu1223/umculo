@@ -21,6 +21,7 @@ if python3 test/unit_radio_owned.py >/dev/null 2>&1; then echo "PASS radio-owned
 if python3 test/unit_ydl_plugins.py >/dev/null 2>&1; then echo "PASS ydl-plugins"; else echo "FAIL ydl-plugins"; python3 test/unit_ydl_plugins.py | tail -8; FAIL=1; fi
 if python3 test/unit_song_video_pick.py >/dev/null 2>&1; then echo "PASS song-video-pick"; else echo "FAIL song-video-pick"; python3 test/unit_song_video_pick.py | tail -8; FAIL=1; fi
 if timeout 300 python3 test/unit_mixget.py >/dev/null 2>&1; then echo "PASS mixget"; else echo "FAIL mixget"; timeout 300 python3 test/unit_mixget.py | tail -8; FAIL=1; fi
+if python3 test/unit_speakers_down.py >/dev/null 2>&1; then echo "PASS speakers-down"; else echo "FAIL speakers-down"; python3 test/unit_speakers_down.py | tail -8; FAIL=1; fi
 if python3 test/unit_ready_copy.py >/dev/null 2>&1; then echo "PASS ready-copy"; else echo "FAIL ready-copy"; python3 test/unit_ready_copy.py | tail -8; FAIL=1; fi
 if python3 test/unit_mix_library_copy.py >/dev/null 2>&1; then echo "PASS mix-library-copy"; else echo "FAIL mix-library-copy"; python3 test/unit_mix_library_copy.py | tail -8; FAIL=1; fi
 run api      8098 python3 test/v20_api.py 8098 mdu ndpass
