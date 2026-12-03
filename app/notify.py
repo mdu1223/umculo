@@ -23,7 +23,7 @@ core = None
 LOCK = threading.Lock()
 PREFS = {}                       # user id -> prefs
 WA = {"url": "", "key": "", "session": "default"}
-EVENTS = {"new_mix": True, "weekly": True, "gigs": True, "ready": False}
+EVENTS = {"new_mix": True, "weekly": True, "gigs": True, "ready": False, "problems": True}
 
 
 def path(name):

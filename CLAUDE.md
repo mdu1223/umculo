@@ -104,6 +104,14 @@ mixes, and brings in music the user owns or has the right to download.
   Sleep timer "End of this song in the mix" (`sleepSong`) fades out to end exactly where the next song starts.
 - The page checks the server's version (`/api/me` `version`) and reloads itself when nothing is playing.
 
+## Signing in to YouTube (`ytsignin.py`, 4.5.0)
+- A cookies file from a computer browser signed in to YouTube (a page can't read another site's cookies, and a sign-in
+  browser on the server was turned down: it would have to hide automation from Google's sign-in protection).
+- Kept: youtube.com and google.com cookies only, `youtube-cookies.txt` mode 600, never sent back to a browser.
+  Checked with YouTube (`getAccountSwitcherEndpoint`, else the home page's `LOGGED_IN`), re-checked every 12 h; the
+  owner gets a "problems" message when it stops working or is a week from expiring. Admins only.
+- In tests (`UMCULO_TEST_VIDEO` set) it never asks the real YouTube.
+
 ## Wrong versions (`versions.py`)
 - Compares the library against catalogue previews (`songvideo.same_recording`).
 - A fix (`fix()`) downloads the right recording in the best quality available (`any_quality`); a better copy is
@@ -117,7 +125,7 @@ mixes, and brings in music the user owns or has the right to download.
 ## Checks before every commit
     python3 -m compileall -q app
     python3 test/page_check.py              # after editing index.html
-    bash test/run_api_tests.sh              # every suite must print PASS (28 suites)
+    bash test/run_api_tests.sh              # every suite must print PASS (29 suites)
 
 Screen tests:
 - Start a test server with mocks: `TEST_SHAZAM=1 TEST_MIXES=$PWD/test/mixes_fixture.json bash test/v20_env.sh
@@ -127,7 +135,7 @@ Screen tests:
   its arguments. They need Playwright with Chromium.
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,
   `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`,
-  `ui_download`, `ui_mixsongs` (all three after `v27_player.py`). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
+  `ui_download`, `ui_mixsongs` (all three after `v27_player.py`). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
 - `ui_v06`–`ui_v23`, `ui_search`, `ui_shots`, `ui_movein` are from 2.x and out of date.
 - Run screen tests one after another, not while `run_api_tests.sh` runs: they share test ports.
 - In a Playwright helper that takes arguments, pass them through (`p.evaluate(f, arg)`); dropping them

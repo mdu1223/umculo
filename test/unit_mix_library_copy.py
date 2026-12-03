@@ -25,7 +25,7 @@ class H:
 proxied = []
 core.video = types.SimpleNamespace(proxy=lambda h, page, fmt, ctype=None: proxied.append(page), vfmt=lambda q: "v", quality=lambda qs: "",
                                    test_file=lambda: "")
-core.mixget = types.SimpleNamespace(serve=lambda h, page: False, start=lambda page: None, get=lambda page: None,
+core.mixget = types.SimpleNamespace(serve=lambda h, page: False, start=lambda page: None, get=lambda page: None, note=lambda *a: None,
                                     saved_video=lambda page: "")   # no download of these mixes
 LIB = {}
 READY = {"v": True}
@@ -79,7 +79,7 @@ check([x["have"] for x in items] == [True, False], f"downloaded since the list w
 class _D:
     done, error = False, ""
     def view(self): return {"progress": 40}
-core.mixget = types.SimpleNamespace(serve=lambda h, page: False, start=lambda page: None, saved_video=lambda page: "",
+core.mixget = types.SimpleNamespace(serve=lambda h, page: False, start=lambda page: None, saved_video=lambda page: "", note=lambda *a: None,
                                     get=lambda url: _D() if url == "https://www.youtube.com/watch?v=bbbbbbbbbbb" else None)
 mixfeed.CACHE["u1"]["shelves"][0]["items"][1]["url"] = "https://www.youtube.com/watch?v=bbbbbbbbbbb"
 items = mixfeed.feed()["shelves"][0]["items"]

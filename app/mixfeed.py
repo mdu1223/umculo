@@ -537,6 +537,7 @@ def stream(h, qs, video=False):
         # it's in your library: play your copy, not the internet's, once it can start at once (a mix an iPhone can't
         # play as it is gets converted first: until then it keeps coming from the site)
         if lib.get("nd_id") and can and core.server.ready_copy(core.users.current(), lib["nd_id"], can):
+            core.mixget.note(h, "your library copy (redirected)", rng, 0, time.time(), "handed over")
             q = {"can": can}
             if qs.get("k"):
                 q["k"] = qs["k"][0]
@@ -546,6 +547,8 @@ def stream(h, qs, video=False):
             h.send_header("Content-Length", "0")
             h.end_headers()
             return True
+    if not video:
+        core.mixget.note(h, "streamed from the site", rng, 0, time.time(), "proxying")
     if video and not core.video.test_file():
         d = core.mixget.get(page)
         local = d.video_path if d and d.video_ready and d.video_path and os.path.exists(d.video_path) else core.mixget.saved_video(page)

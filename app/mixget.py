@@ -284,8 +284,19 @@ def quality(d):
     return (f"{codec} {kbps}" if kbps else codec), tier
 
 
+def who(h):
+    ua = h.headers.get("User-Agent") or ""
+    return "iPhone" if "iPhone" in ua else "iPad" if "iPad" in ua else "Android" if "Android" in ua else "computer" if "Mozilla" in ua else ua[:20] or "?"
+
+
+def note(h, what, rng, sent, t0, end):
+    """One line per mix sound request (what the phone asked for and how it went), to explain a silent player."""
+    core.log(f"mix sound to {who(h)}: {what} {rng or 'whole'} -> {sent // 1024} KB in {time.time() - t0:.1f} s ({end})")
+
+
 def serve(h, page):
     """Play this mix from its download, while it's still coming in. -> True when served (False: no download of it)."""
+    t_in = time.time()
     d = get(page)
     if not d or (d.error and not d.have):
         return False
@@ -321,26 +332,32 @@ def serve(h, page):
         h.send_header("Content-Range", f"bytes {start_b}-{end_b}/{d.total}")
     h.send_header("Cache-Control", "no-store")
     h.end_headers()
-    pos = start_b
-    with open(d.path, "rb") as fh:
-        while pos <= end_b:
-            with d.cond:                             # wait for that part to arrive
-                waited = time.time()
-                while d.have <= pos and not d.done and not d.error and time.time() - waited < WAIT:
-                    d.cond.wait(1)
-            if d.have <= pos:
-                return True                          # it stopped coming: the player will ask again
-            fh.seek(pos)
-            data = fh.read(min(65536, end_b + 1 - pos, d.have - pos))
-            if not data:
-                return True
-            try:
-                h.wfile.write(data)
-            except (BrokenPipeError, ConnectionResetError):
-                return True
-            pos += len(data)
-            d.last_read = time.time()
-    return True
+    pos, end = start_b, "all sent"
+    try:
+        with open(d.path, "rb") as fh:
+            while pos <= end_b:
+                with d.cond:                         # wait for that part to arrive
+                    waited = time.time()
+                    while d.have <= pos and not d.done and not d.error and time.time() - waited < WAIT:
+                        d.cond.wait(1)
+                if d.have <= pos:
+                    end = "the download stopped coming"
+                    return True                      # it stopped coming: the player will ask again
+                fh.seek(pos)
+                data = fh.read(min(65536, end_b + 1 - pos, d.have - pos))
+                if not data:
+                    end = "nothing to read"
+                    return True
+                try:
+                    h.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    end = "the player hung up"
+                    return True
+                pos += len(data)
+                d.last_read = time.time()
+        return True
+    finally:
+        note(h, "from the download" + ("" if d.done else f" ({d.view()['progress']}% downloaded)"), rng, pos - start_b, t_in, end)
 
 
 def tidy():

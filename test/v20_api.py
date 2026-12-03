@@ -172,7 +172,7 @@ try:
     web("/api/connectors/save", {"id": "youtube", "values": {"cookies": "not a cookie"}}); check(False, "bad cookies")
 except urllib.error.HTTPError as e:
     check(e.code == 400, "bad cookies refused")
-x = web("/api/connectors/save", {"id": "youtube", "values": {"cookies": "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tPREF\tx"}})
+x = web("/api/connectors/save", {"id": "youtube", "values": {"cookies": "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tPREF\tx\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\ty"}})
 check(x["fields"][0]["set"], "cookies saved")
 # import from Navidrome
 web("/api/connectors/action", {"id": "server", "action": "import"})

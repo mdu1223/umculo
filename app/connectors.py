@@ -51,7 +51,7 @@ CONNECTORS = [
     {"id": "youtube", "name": "YouTube", "group": "Sources", "check": "youtube", "source": "youtube", "icon": "play",
      "what": "Last resort for songs nobody shares, and for mixes. Uses yt-dlp.",
      "fields": [F("cookies", "Cookies file (helps when YouTube asks if you're a bot)", kind="file",
-                  help="Paste the contents of a cookies.txt exported from a browser signed in to YouTube")]},
+                  help="Easier: the YouTube sign-in button above walks you through it")]},
     {"id": "soundcloud", "name": "SoundCloud", "group": "Sources", "check": "youtube", "source": "soundcloud", "icon": "cloud",
      "what": "DJ mixes and songs that only live on SoundCloud.", "fields": []},
     {"id": "hearthis", "name": "Hearthis.at", "group": "Sources", "check": None, "source": "hearthis", "icon": "cloud",
@@ -298,8 +298,7 @@ def update(cid, values, on=None):
             elif str(v).strip():
                 if "\t" not in v and "# Netscape" not in v:
                     raise ValueError("That doesn't look like a cookies.txt file (Netscape format)")
-                with open(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
-                    fh.write(v.strip() + "\n")
+                core.ytsignin.upload(v)          # kept, checked and watched like the YouTube sign-in
             continue
         if f["kind"] == "secret" and v in ("", None):
             continue                                    # left blank = keep what's there

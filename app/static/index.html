@@ -2674,7 +2674,8 @@ async function notifySheet() {
       ${r.whatsapp_ready ? `<input class="field" id="nf-wa" inputmode="tel" placeholder="Your WhatsApp number, e.g. 082 123 4567" value="${esc(p.whatsapp || "")}">` : `<div class="muted" style="margin:6px 0">WhatsApp isn't connected yet${me?.user?.is_admin ? `: <a href="#" onclick="waSheet(); return false">connect WAHA</a>` : " (ask the admin)"}.</div>`}
       ${r.ntfy_ready ? `<input class="field" id="nf-ntfy" placeholder="Your own ntfy topic (optional)" value="${esc(p.ntfy_topic || "")}">` : ""}</div>
     <div class="box"><b>What to send</b>${sw("new_mix", "New mixes", "from shows you subscribe to")}${sw("weekly", "Your week", "Sunday evening: minutes, top artists, new mixes")}
-      ${sw("gigs", "Gigs near you", "artists you follow or play a lot")}${sw("ready", "Downloads ready", "songs and albums you asked for")}</div>
+      ${sw("gigs", "Gigs near you", "artists you follow or play a lot")}${sw("ready", "Downloads ready", "songs and albums you asked for")}
+      ${me?.user?.is_admin ? sw("problems", "Problems", "when something stops working, like the YouTube sign-in") : ""}</div>
     <div class="box"><b>Where you are</b> <span class="muted">(for gigs)</span>
       <div class="chips"><input class="field" id="nf-city" placeholder="City" value="${esc(p.city || "")}" style="flex:1"><input class="field" id="nf-country" placeholder="Country" value="${esc(p.country || "")}" style="flex:1"></div>
       <div class="chips"><button class="btn small ghost" onclick="useMyPlace(this)">${p.lat != null ? icon("check", 15) + " Using your location" : "Use my location"}</button>
@@ -3304,7 +3305,7 @@ function watchDownload(it, n = 0) {           // the status line, and the video 
 function vidWait(it) {                         // the video button, filling up as the video downloads
   const r = DLS[it.mix_url] || {}, pc = r.done ? Math.max(2, r.video_progress || 0) : 0;
   if (r.video_error) return `<span id="vid-wait" class="vid-wait-row"><span class="vid-tg ghost">${icon("video", 17)}<span>${esc(r.video_error)}</span></span>${
-    /busy/.test(r.video_error) ? `<button class="vid-tg" onclick="videoAgain(this)">Try again</button>` : ""}</span>`;
+    /busy/.test(r.video_error) ? `<button class="vid-tg" onclick="videoAgain(this)">Try again</button>${me?.user?.is_admin ? `<button class="vid-tg ghost" onclick="ytSignin()">Sign in to YouTube</button>` : ""}` : ""}</span>`;
   const t = !r.done ? "The video comes once the sound is here" : r.video_wait ? esc(r.video_wait) : `Getting the video… ${pc}%`;
   return `<span id="vid-wait" class="vid-tg ghost fill" style="--p:${pc}%" role="progressbar" aria-valuenow="${pc}" aria-valuemin="0" aria-valuemax="100">${r.video_wait ? `<span class="spin"></span>` : icon("video", 17)}<span>${t}</span></span>`;
 }
@@ -5125,6 +5126,49 @@ function settingsTabs(on) {
 let conns = null, connOpen = null, connTimer = null;
 let connMode = "connectors";
 function openFolders() { connMode = "folders"; openConnectors(false, true); }
+/* signing in to YouTube: a cookies file from a computer browser (a page can't read another site's cookies), checked,
+   kept on the server only, and watched (it says when it stops working) */
+async function ytSignin() {
+  let s; try { s = await api("/api/youtube/signin"); } catch (e) { return toast(e.message); }
+  const when = t => t ? ago(t) : "never";
+  const status = !s.have ? `<div class="box"><b>Not signed in</b><div class="muted" style="margin-top:4px">YouTube sometimes asks this server "are you a bot?" and refuses videos and songs. Signing in stops most of that.</div></div>`
+    : s.ok ? `<div class="box"><b style="color:var(--lossless)">${icon("check", 16)} ${esc(s.account ? "Signed in as " + s.account : "Signed in")}</b>${s.handle ? ` <span class="muted">${esc(s.handle)}</span>` : ""}
+        <div class="muted" style="margin-top:4px">Checked ${when(s.checked)}${s.days_left != null ? ` · expires in ${s.days_left} day${s.days_left === 1 ? "" : "s"}` : ""}. You'll get a message if it stops working.</div></div>`
+    : `<div class="box"><b style="color:var(--low)">Not working</b><div class="muted" style="margin-top:4px">${esc(s.message || "")}</div></div>`;
+  const html = `<div class="grab"></div><div class="rowline"><div class="meta"><div class="t" style="font-size:20px">Sign in to YouTube</div>
+      <div class="muted">So YouTube stops asking the server "are you a bot?"</div></div><button class="icon" onclick="closeSheet()" aria-label="Close">✕</button></div>
+    ${status}
+    ${s.ok ? `<details style="margin-top:12px"><summary class="btn small ghost" style="list-style:none">Sign in again…</summary>` : ""}
+    <h2>${s.have ? "Sign in again" : "How to sign in"} <span class="muted" style="font-weight:400;font-size:14px">· once, on a computer, about 2 minutes</span></h2>
+    <div class="box"><ol class="steps">
+      <li>On a computer, open a <b>private window</b> (Chrome: Ctrl+Shift+N) and sign in to <b>youtube.com</b>. Best with a separate Google account made for this, not your main one.</li>
+      <li>Add the free extension <b>Get cookies.txt LOCALLY</b> (Chrome, Edge) or <b>cookies.txt</b> (Firefox), and allow it in private windows.</li>
+      <li>With youtube.com open, click the extension and <b>Export</b>. It saves a file like <b>youtube.com_cookies.txt</b>.</li>
+      <li>Upload that file here. Then <b>close the private window without signing out</b> (signing out would end this sign-in too).</li>
+    </ol>
+    <label class="btn" style="width:100%;margin-top:6px;justify-content:center">${icon("dl", 18)} Upload the cookies file<input type="file" accept=".txt,text/plain" hidden onchange="ytUpload(this.files[0], this)"></label>
+    <details style="margin-top:10px"><summary class="muted">Or paste its contents</summary>
+      <textarea class="field" id="yt-paste" placeholder="# Netscape HTTP Cookie File" style="margin-top:8px;min-height:90px"></textarea>
+      <button class="btn small" style="margin-top:6px" onclick="ytUpload(null, this)">Save</button></details>
+    <div class="muted" style="font-size:12px;margin-top:8px">Umculo keeps only the youtube.com and google.com cookies, on the server. They're never shown or sent back to a browser.</div></div>${s.ok ? "</details>" : ""}
+    ${s.have ? `<div class="chips" style="margin-top:10px"><button class="btn small ghost" onclick="ytCheck(this)">Check it now</button>
+      <button class="btn small ghost" style="color:var(--low)" onclick="ytRemove()">Remove the sign-in</button></div>` : ""}`;
+  if ($("#sheet").classList.contains("open")) setPanel(html); else openSheet(html);
+}
+async function ytUpload(file, btn) {
+  const text = file ? await file.text().catch(() => "") : ($("#yt-paste")?.value || "");
+  if (!text.trim()) return toast("Choose the cookies file first");
+  await busy(btn, async () => {
+    const s = await api("/api/youtube/signin", {method: "POST", body: JSON.stringify({cookies: text})});
+    toast(s.ok ? (s.account ? `Signed in as ${s.account}` : "Signed in to YouTube") : (s.message || "Saved, but YouTube didn't accept it"));
+    ytSignin();
+  });
+}
+async function ytCheck(btn) { await busy(btn, async () => { const s = await api("/api/youtube/signin/check", {method: "POST"}); toast(s.message || "Checked"); ytSignin(); }); }
+async function ytRemove() {
+  if (!confirm("Remove the YouTube sign-in from the server? YouTube may start asking if it's a bot again.")) return;
+  try { await api("/api/youtube/signin/remove", {method: "POST"}); toast("YouTube sign-in removed"); ytSignin(); } catch (e) { toast(e.message); }
+}
 async function openConnectors(keep, folders) {
   if (!folders && !keep) connMode = "connectors";
   if (!keep) setPanel(`<div class="grab"></div><div class="empty"><span class="spin"></span></div>`);
@@ -5201,9 +5245,10 @@ function connField(c, f) {
       value="${esc(f.value ?? "")}">${help}</div>`;
 }
 function connBody(c) {
+  const yt = c.id === "youtube" && me?.user?.is_admin ? `<button class="btn small" style="margin:4px 0 8px" onclick="ytSignin()">${icon("play", 16)} Sign in to YouTube…</button>` : "";
   const t = c.checked ? `<span class="sdot ${c.state}" style="display:inline-block;margin:0 6px -1px 0"></span>${connWord(c.state)} · ${esc(c.detail)}` : "";
   const acts = (c.actions || []).map(([a, label, cond]) => `<button class="btn small ghost" data-show="${cond ? cond.join("=") : ""}" onclick="connAction('${c.id}','${a}')">${esc(label)}</button>`).join("");
-  return `<div class="conn-body" id="cb-${c.id}"><div class="muted">${esc(c.what)}</div>
+  return `<div class="conn-body" id="cb-${c.id}"><div class="muted">${esc(c.what)}</div>${yt}
     ${c.fields.map(f => connField(c, f)).join("")}
     <div class="row-btns">${c.fields.length ? `<button class="btn small" onclick="connSave('${c.id}')">Save</button>` : ""}
       ${c.testable ? `<button class="btn small ghost" onclick="connTest('${c.id}')">Test</button>` : ""}${acts}</div>
