@@ -2256,10 +2256,19 @@ const mixItem = (m, find) => ({mix_url: m.url, title: m.title, artist: m.channel
   duration: m.duration, _find: find || "", _mix: m.id});
 async function mixOpen(id) {                    // a mix card: play it, your copy if you have it
   const m = MIXES[id]; if (!m) return;
-  if (m.have && !m._nd) { try { const r = await api(`/api/mixlib?u=${encodeURIComponent(m.url)}&t=${encodeURIComponent(m.title)}`); if (r.nd_id) m._nd = r.nd_id; } catch (e) {} }
-  if (m._nd) { playList([{nd_id: m._nd, title: m.title, artist: m.channel || "", album: m.channel || "", cover: m.thumb, cover_big: m.thumb, duration: m.duration}], 0,
-    {id: "mix:" + id, name: m.channel || "Mixes"}); closeSheet(); return openPlayer(); }
+  if ((m.have || m._nd) && await mixPlayYours(id, m._nd)) return;
   mixPlayNow(id);
+}
+async function mixPlayYours(id, nd) {          // your copy of a mix. A browser that can't play it as it is (an iPhone and an
+  const m = MIXES[id]; if (!m) return false;    // Opus mix) would wait minutes for the converting: the site's stream until then
+  let ready = true;
+  if (m.url) try { const r = await api(`/api/mixlib?u=${encodeURIComponent(m.url)}&t=${encodeURIComponent(m.title)}&can=${CAN}`);
+    if (r.nd_id) { nd = m._nd = r.nd_id; ready = r.ready !== false; } } catch (e) {}
+  if (!nd) return false;
+  const from = {id: "mix:" + id, name: m.channel || "Mixes"};
+  if (!ready) { playList([mixItem(m)], 0, from); closeSheet(); openPlayer(); const it = pq[pi]; watchLibCopy(it, m); return true; }
+  playList([{nd_id: nd, title: m.title, artist: m.channel || "", album: m.channel || "", cover: m.thumb, cover_big: m.thumb, duration: m.duration}], 0, from);
+  closeSheet(); openPlayer(); return true;
 }
 function mixPlayNow(id) {
   const m = MIXES[id]; if (!m) return;
@@ -2325,10 +2334,8 @@ async function mixStatus() {
   if (busy) mixStatusTimer = setTimeout(mixStatus, 3000);
 }
 function mixPlayLib(id) {
-  const box = $("#mxs-status"), m = MIXES[id], nd = box?.dataset.nd; if (!nd || !m) return;
-  playList([{nd_id: nd, title: m.title, artist: m.channel || "", album: m.channel || "", cover: m.thumb, cover_big: m.thumb, duration: m.duration}], 0,
-    {id: "mix:" + id, name: m.channel || "Mixes"});
-  closeSheet(); openPlayer();
+  const nd = $("#mxs-status")?.dataset.nd; if (!nd || !MIXES[id]) return;
+  mixPlayYours(id, nd);
 }
 async function mixFindAgain(id, btn) {
   const nd = $("#mxs-status")?.dataset.nd; if (!nd) return;

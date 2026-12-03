@@ -61,6 +61,29 @@ const { chromium, devices } = require('playwright');
     await p.unroute('**/api/mixlib**'); await p.unroute('**/api/mixstream**');
   }
 
+  // 5. a mix card of a mix in your library that this browser can't play as it is (an iPhone and an Opus mix): the
+  //    converting takes minutes, so it starts from the site at once and moves to your copy once that's ready
+  if (lib) {
+    let looks = 0, streams = [], nd = [];
+    await p.route('**/api/mixlib**', r => { looks++; r.fulfill({json: {nd_id: lib.id, file: true, find: null, ready: /[?&]can=/.test(r.request().url()) && looks >= 3}}); });
+    await p.route('**/api/mixstream**', r => { streams.push(r.request().url()); r.fulfill({status: 302, headers: {Location: `/api/ndstream/${lib.id}?can=mp3`}}); });
+    p.on('request', r => { if (r.url().includes('/api/ndstream/')) nd.push(r.url()); });
+    await p.evaluate(mix => { MIXES['t:opus'] = {id: 't:opus', url: mix, title: 'Opus mix', channel: 'DJ Test', duration: 3600, have: true}; mixOpen('t:opus'); }, MIX);
+    await p.waitForTimeout(1500);
+    const first = await p.evaluate(() => ({mix: pq[pi].mix_url || '', nd: pq[pi].nd_id || ''}));
+    if (!first.mix || first.nd) probs.push("a library mix that isn't ready for this browser waits for the converting instead of starting from the site: " + JSON.stringify(first));
+    if (!streams.length) probs.push('it did not start from the site');
+    await p.waitForFunction(() => pq[pi]._inLib, null, {timeout: 30000}).catch(() => probs.push(`didn't move to your copy once it was ready (asked ${looks} times)`));
+    await p.unroute('**/api/mixlib**'); await p.unroute('**/api/mixstream**');
+    // ready at once (a browser that plays it as it is): straight from your library, as before
+    await p.route('**/api/mixlib**', r => r.fulfill({json: {nd_id: lib.id, file: true, find: null, ready: true}}));
+    await p.evaluate(() => { delete MIXES['t:opus']._nd; mixOpen('t:opus'); });
+    await p.waitForTimeout(1000);
+    if (await p.evaluate(id => pq[pi].nd_id !== id || !!pq[pi].mix_url, lib.id)) probs.push('a library mix that is ready did not play your copy straight away');
+    await p.unroute('**/api/mixlib**');
+    await p.evaluate(() => $('#player').pause());
+  }
+
   // 4. (4.1.6) a mix next in the queue isn't "warmed" like a song (it asked for /api/warm/d/undefined)
   const warms = [];
   p.on('request', r => { if (r.url().includes('/api/warm/')) warms.push(r.url()); });
