@@ -27,6 +27,7 @@ KEEP = 3 * 3600               # a finished download's working copy is kept this 
 BOT = re.compile(r"confirm you.re not a bot|Sign in to confirm|HTTP Error 429", re.I)
 EXT = {"audio/mp4": "m4a", "audio/m4a": "m4a", "audio/mpeg": "mp3", "audio/webm": "webm", "audio/ogg": "ogg",
        "audio/opus": "opus", "audio/aac": "aac"}
+AUDIO_ONLY = {"audio/mpeg", "audio/mp4", "audio/ogg"}   # what video.direct says for an mp3 / m4a / opus file: no picture
 
 
 def log(*a):
@@ -157,7 +158,9 @@ def _video_ready(d):
     """The sound is here: now the video (the player turns it on by itself once its address is known)."""
     try:
         if not core.video.test_file():
-            core.video.direct(d.page, core.video.vfmt(core.video.quality()))
+            _u, _h, ctype = core.video.direct(d.page, core.video.vfmt(core.video.quality()))
+            if ctype in AUDIO_ONLY:                  # a sound-only site (Hearthis, Mixcloud): its "best" is the sound again
+                return d.bump(video_error="No video for this mix")
         d.bump(video_ready=True)
     except Exception as ex:  # noqa: BLE001
         d.bump(video_error="The video isn't available right now" if BOT.search(str(ex)) else "No video for this mix")
