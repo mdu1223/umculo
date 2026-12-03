@@ -340,6 +340,23 @@ def _tidier():
             log("tidying:", ex)
 
 
+def forget(page):
+    """The mix was deleted: its download goes too (else it played on from here, and downloading it again "finished" in
+    2 s from the old copy: nightly review 3 Dec)."""
+    if not page:
+        return
+    with LOCK:
+        d = DL.pop(key(page), None)
+        WANT_SAVE.discard(key(page))
+    folder = os.path.join(core.CONFIG["staging"], "mixget")
+    for path in ((d.path, d.video_path) if d else ()):
+        if path and os.path.dirname(path) == folder and os.path.exists(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
 CLIENTLOG = {"t": 0.0, "n": 0}
 
 

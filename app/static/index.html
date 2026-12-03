@@ -1037,7 +1037,7 @@ async function api(path, opts={}) {
   const r = await fetch(path, {headers: {"Content-Type":"application/json"}, ...opts});
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && j.login) { showLogin(); throw new Error("Sign in first"); }
-  if (!r.ok) { const e = new Error(j.error || r.statusText); e.data = j; throw e; }
+  if (!r.ok) { const e = new Error(j.error || r.statusText); e.data = j; e.status = r.status; throw e; }
   if (j.asked) { setTimeout(refreshCount, 500); throw new Error(j.message); }   // waits for the admin's OK
   return j;
 }
@@ -2371,8 +2371,8 @@ async function mixGet(id, btn) {
   store.set("umc_mx_sub", sub); store.set("umc_mx_find", find); store.set("umc_vidsave", video); if (find) store.set("umc_mx_get", get);
   // play straight away; the download and the song finder are set up alongside (looking the page up takes a few seconds)
   let it = pq[pi];
-  if (it?.mix_url === m.url && !it._dl) {        // playing it already: it carries on without a gap (the download is the same
-    it._dl = true; vidEl.pause(); vidEl.removeAttribute("src"); vidEl._for = null;   // file); the video once it's downloaded
+  if (it?.mix_url === m.url) {                  // playing it already: it carries on without a gap (the download is the same
+    it._dl = true; vidStop(it);                  // file); the video once it's downloaded
     vidInfo[qid(it)] = {available: false, loading: true, mix: true, stream: true, saved: false, waitSound: true}; }
   if (it?.mix_url !== m.url) { const x = {...mixItem(m), _dl: true}; playList([x], 0, {id: "mix:" + m.id, name: m.channel || "Mixes"}); it = pq[pi]; }
   m.have = true; closeSheet(); openPlayer(); watchDownload(it);
@@ -2622,7 +2622,7 @@ async function castSheet() {
 async function spkPlay(id, name) {
   const p = $("#player"), items = pq.slice(pi).map(x => ({nd_id: x.nd_id, deezer_id: x.deezer_id, title: x.title, artist: x.artist, album: x.album, cover: x.cover_big || x.cover}));
   try { await api(`/api/speakers/${id}/play`, {method: "POST", body: JSON.stringify({items, start: 0, position: p.currentTime || 0})});
-    p.pause(); spk = id; spkName = name; toast(`Playing on ${name}`); spkPoll(); spkSheet(); }
+    p._userPause = true; p.pause(); spk = id; spkName = name; toast(`Playing on ${name}`); spkPoll(); spkSheet(); }
   catch (e) { toast(e.message); }
 }
 let spkName = "", spkState = null;
@@ -3266,11 +3266,14 @@ function watchLibCopy(it, m, n = 0) {         // downloaded while it streams: it
     watchLibCopy(it, m, n + 1);
   }, n ? 10000 : 5000);
 }
+function vidStop(it) {                         // this mix's video was streaming from the site: stop, it comes from the download
+  if (vidEl._for === qid(it)) { vidEl.pause(); vidEl.removeAttribute("src"); vidEl.load(); vidEl._for = null; }
+}
 async function mixKnown(it) {                  // started from a card, the history or "Pick up where you left off"
   if (it._dl || it._inLib) return;
   try {
     const g = await api(`/api/mixget?u=${encodeURIComponent(it.mix_url)}`);
-    if (g.active && !g.error) { it._dl = true; DLS[it.mix_url] = g; delete vidInfo[qid(it)]; watchDownload(it); }
+    if (g.active && !g.error) { it._dl = true; DLS[it.mix_url] = g; delete vidInfo[qid(it)]; if (!g.video_ready) vidStop(it); watchDownload(it); }
     else { const r = await api(`/api/mixlib?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}&can=${CAN}`);
       if (r.nd_id) it._inLib = true; }
     if (pq[pi] === it && npOpen() && npView !== "lyrics") renderPlayer();
@@ -3314,7 +3317,7 @@ function mixWatch(it, again) {                 // the internet is slow to send a
   mixWait = setTimeout(() => {
     const p = $("#player"); if (pq[pi] !== it || p._item !== it || p.paused || p.readyState >= 3) return;
     if (!again) { const t = p.currentTime; p._seekTo = t > 1 ? t : null; p.src = srcFor(it) + "&v=" + Date.now(); p.play().catch(() => {}); return mixWatch(it, true); }
-    p.pause(); p.removeAttribute("src"); p.load(); it._stuck = true;
+    p._userPause = true; p.pause(); p.removeAttribute("src"); p.load(); it._stuck = true;
     $("#mini-s").textContent = "Didn't start · tap play to try again"; setPP(true);
     toast(`${it.title} didn't start: the site is slow to send it right now. Tap play to try again.`);
     if (npOpen()) renderPlayer();
@@ -3344,7 +3347,8 @@ function bindPlayer(it, startAt) {
   p.onseeking = () => vidSync(true);
   p.onwaiting = () => { vidSync(); clearTimeout(p._stallT);       // still waiting 8 s later while meant to play: note it
     p._stallT = setTimeout(() => { if (!p.paused && p.readyState < 3 && p._item === it) plog("stall", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, ready ${p.readyState}, network ${p.networkState}`); }, 8000); };
-  p.onpause = () => { vidSync(); partyPush(); setPP(true); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } };
+  p.onpause = () => { if (!p._userPause && !p.ended && !sleepAt && !sleepEnd) plog("paused by the browser", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, video ${vidEl.paused ? "paused" : "playing"}`);
+    p._userPause = false; vidSync(); partyPush(); setPP(true); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } };
   p.onended = () => { if (isLong(it)) { store.set(posKey(it), 0); contSave(it, 0, 0); } advance(true); };
   p.onerror = () => { if (!p.src || p.src === location.href) return; errRun++;
     plog("error", `${srcKind(it)} "${it.title}" code ${p.error?.code || "?"} ${(p.error?.message || "").slice(0, 80)}`); toast(errRun >= 3 ? "Several songs wouldn't play; stopped. Check the status page." : "Couldn't play " + it.title);
@@ -3483,7 +3487,7 @@ async function cookMore() {                  // the queue's running out: cook mo
 function prevTrack() { if (spk) return spkDo("prev"); prevTrackHere(); }
 function prevTrackHere() { const p = $("#player"); if (p.currentTime > 4 || pi === 0) { p.currentTime = 0; } else { pi--; playAt(); } }
 function togglePlay() { if (spk) return spkDo(spkState?.playing ? "pause" : "resume"); togglePlayHere(); }
-function togglePlayHere() { const p = $("#player"); if (!p.src && pq[pi]) return playAt(); if (p.paused) p.play().catch(() => {}); else p.pause(); }
+function togglePlayHere() { const p = $("#player"); if (!p.src && pq[pi]) return playAt(); if (p.paused) p.play().catch(() => {}); else { p._userPause = true; p.pause(); } }
 function toggleShuffle() {
   shuffleOn = !shuffleOn; store.set("umc_shuffle", shuffleOn);
   const head = pq.slice(0, pi + 1), rest = pq.slice(pi + 1);
@@ -3514,7 +3518,7 @@ function setSleep(min) {
 }
 function fadeOutAndPause(ms = 3000) {         // gently, where the browser allows changing the volume
   const p = $("#player"), v0 = p.volume; let k = 0;
-  const t = setInterval(() => { k++; try { p.volume = Math.max(0, v0 * (1 - k / 20)); } catch (e) {} if (k >= 20) { clearInterval(t); p.pause(); try { p.volume = v0; } catch (e) {} toast("Sleep timer: goodnight"); } }, ms / 20);
+  const t = setInterval(() => { k++; try { p.volume = Math.max(0, v0 * (1 - k / 20)); } catch (e) {} if (k >= 20) { clearInterval(t); p._userPause = true; p.pause(); try { p.volume = v0; } catch (e) {} toast("Sleep timer: goodnight"); } }, ms / 20);
 }
 function updateSleep() { const b = $("#np-sleep"); if (b) b.classList.toggle("on", !!(sleepAt || sleepEnd || sleepSong)); }
 function sleepLeft() { return sleepEnd ? "after this song" : sleepSong ? "after this song in the mix" : sleepAt ? Math.max(1, Math.round((sleepAt - Date.now()) / 60000)) + " min" : ""; }
@@ -3761,12 +3765,13 @@ function chapFor(it) {
   if (!it?._find && (!it?.nd_id || !isLong(it))) return null;
   const c = chapCache[chapKey(it)];
   if (!c) { chapCache[chapKey(it)] = {state: "loading", tracks: []}; loadChap(it); }
-  else if (c._at && !c._busy && Date.now() - c._at > 30000) { c._busy = true; loadChap(it); }   // back on a mix: ask again, the old list shows meanwhile
+  else if (c._at && !c._busy && !c._gone && Date.now() - c._at > 30000) { c._busy = true; loadChap(it); }   // back on a mix: ask again, the old list shows meanwhile
   return chapCache[chapKey(it)];
 }
 async function loadChap(it) {
-  let r = await api(it._find ? `/api/chapters/find/${it._find}` : `/api/chapters/${it.nd_id}`).catch(() => null);
+  let r = await api(it._find ? `/api/chapters/find/${it._find}` : `/api/chapters/${it.nd_id}`).catch(e => e?.status === 404 ? {gone: true} : null);
   const was = chapCache[chapKey(it)];
+  if (r?.gone) { chapCache[chapKey(it)] = {state: "none", tracks: [], _gone: true, _at: Date.now()}; return; }   // deleted: stop asking
   if (!r && was?.tracks?.length) { was._busy = false; was._at = Date.now(); return; }   // a refresh that failed keeps the list it had
   r = r || {state: "none", tracks: []};
   r._at = Date.now(); chapCache[chapKey(it)] = r; chapIdx = -2; if (pq[pi] === it) setTimeout(renderMarks, 0);
@@ -3911,6 +3916,10 @@ const vidEl = document.createElement("video");
 vidEl.muted = true; vidEl.playsInline = true; vidEl.preload = "auto"; vidEl.className = "np-video";
 vidEl.setAttribute("playsinline", ""); vidEl.setAttribute("muted", ""); vidEl.disablePictureInPicture = false;
 vidEl.onloadedmetadata = () => vidSync();
+vidEl.addEventListener("playing", () => {      // once a mix: what the sound was doing when the picture started (iPhones)
+  const p = $("#player"), id = vidEl._for; if (!id || vidEl._logged === id) return; vidEl._logged = id;
+  plog("video started", `${id.slice(0, 60)} sound ${p.paused ? "paused" : "playing"} ready ${p.readyState} muted ${p.muted} volume ${p.volume}`);
+});
 vidEl.onerror = () => { if (!vidEl.getAttribute("src")) return; const id = vidEl._for;
   if (!vidEl._retried) {                          // the first try at a new video can fail upstream: one more go first
     vidEl._retried = true; const src = vidEl.getAttribute("src"), t = vidEl.currentTime;
@@ -3922,6 +3931,7 @@ vidEl.onerror = () => { if (!vidEl.getAttribute("src")) return; const id = vidEl
   plog("video-error", `${id} code ${vidEl.error?.code || "?"}`);
   toast("The video wouldn't play; carrying on with the audio"); renderPlayer(); };
 function vidInfoFor(it) {
+  if (it?.mix_url && /hearthis\.at|soundcloud\.com|mixcloud\.com/i.test(it.mix_url)) return null;   // sound-only sites: no video
   if (it?.mix_url) return vidInfo[qid(it)] || (vidInfo[qid(it)] = it._dl && !(DLS[it.mix_url] || {}).video_ready
     ? {available: false, loading: true, mix: true, stream: true, saved: false, waitSound: true}     // downloaded after the sound
     : {available: true, mix: true, stream: true, saved: false});
@@ -3955,7 +3965,9 @@ function npArt(it) {
 function vidSync(jump) {
   const it = pq[pi], p = $("#player");
   const pip = document.pictureInPictureElement === vidEl;
-  if (!it || ((!vidShowing(it) || !vidEl.isConnected) && !pip)) { if (!vidEl.paused) vidEl.pause(); return; }
+  if (!it || ((!vidShowing(it) || !vidEl.isConnected) && !pip)) { if (!vidEl.paused) vidEl.pause();
+    if (vidEl._for && it && vidEl._for !== qid(it) && !pip) { vidEl.removeAttribute("src"); vidEl.load(); vidEl._for = null; }   // another mix's: let go
+    return; }
   if (vidEl._for !== qid(it)) { vidEl._for = qid(it); vidEl._retried = false; const q = vqParam();
     vidEl.src = it.mix_url ? `/api/mixvideo?u=${encodeURIComponent(it.mix_url)}${q ? "&" + q : ""}` : `/api/video/${it.nd_id}${q ? "?" + q : ""}`; return; }
   if (vidEl.readyState < 1) return;

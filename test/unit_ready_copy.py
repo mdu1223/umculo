@@ -77,5 +77,10 @@ server.prepare = lambda r, kbps, fmt="mp3": (prepared.append(r["id"]), open(os.p
 server.stream(h, {"username": "mdu"}, {"id": [SONG["id"]], "can": ["mp3,m4a,aac,flac"], "prepare": ["1"], "format": ["mp3"], "maxBitRate": ["128"]})
 check(prepared == ["song00000001"] and h.wfile.getvalue() == b"FILE", "a song is still converted whole first (a second or two), so it can be skipped through")
 
+# nightly review 3 Dec: M4A is AAC: a browser that lists only "aac" plays it as it is (no converting)
+m4a = {"suffix": "m4a", "bitrate": 128}
+check(server.plan(m4a, "mp3", 128, {"mp3", "aac", "flac"})[0] is False, "M4A to a browser listing aac: sent as it is")
+check(server.plan(m4a, "mp3", 128, {"mp3", "flac"})[0] is True, "M4A to a browser that plays neither: converted")
+
 print("OK" if not bad else f"{len(bad)} of {n} failed", f"({n} checks)")
 sys.exit(1 if bad else 0)

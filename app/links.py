@@ -1041,8 +1041,12 @@ def delete_library_mix(b):
         raise PermissionError("Only your own music can be deleted")       # separate libraries: a shared mix isn't yours
     with LOCK:
         ids = [f["id"] for f in FINDS.values() if f.get("file") == path and core.users.mine(f)]
+        pages = {(f.get("entry") or {}).get("page") for f in FINDS.values() if f.get("file") == path}
+    pages.add((core.video.SRC.get(path) or {}).get("page"))
     for fid in ids:
         stop_find(fid)
+    for page in pages - {None, ""}:
+        core.mixget.forget(page)                     # and its download (Download and play)
     gone = 0
     for q in (path, core.video.sidecar(path)):
         if os.path.isfile(q):
@@ -1061,6 +1065,7 @@ def delete_find(fid):
     f = FINDS.get(fid) or {}
     files = {p for p in (f.get("local"), f.get("file")) if p}
     stop_find(fid)
+    core.mixget.forget((f.get("entry") or {}).get("page"))     # its download too (Download and play)
     gone = 0
     for p in files:
         for q in (p, core.video.sidecar(p)):

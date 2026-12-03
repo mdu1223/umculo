@@ -316,6 +316,28 @@ check(open(vmod.sidecar(save_to), "rb").read() == b"VIDEO-" + PV2.encode() and l
       f"saving the video uses the download (no second download): {vmod.SAVING[save_to]}")
 check(not mixget.busy(), "nothing left downloading")
 
+# 12b. a deleted mix: its download goes too (nightly review 3 Dec: it played on from the download for 3 hours, and
+#      downloading it again "finished" in 2 s from the old copy)
+PD = "https://www.youtube.com/watch?v=DELDELDELDE"
+dd = mixget.start(PD); mixget.wait_done(dd)
+for _ in range(100):
+    if dd.video_ready or dd.video_error: break
+    time.sleep(0.05)
+files = [x for x in (dd.path, dd.video_path) if x]
+forgot = []
+real_forget = mixget.forget
+core.mixget.forget = lambda page: (forgot.append(page), real_forget(page))
+links.stop_find = lambda fid: None
+core.within = lambda path, root: True
+core.nd_scan = lambda: None
+links.FINDS["fdel"] = {"id": "fdel", "title": "Deleted mix", "entry": {"page": PD}, "file": "", "local": ""}
+links.delete_find("fdel")
+check(forgot == [PD] and mixget.get(PD) is None and not any(os.path.exists(x) for x in files), f"deleting the mix's run deletes its download too: {forgot}")
+d_again = mixget.start(PD)
+check(d_again is not dd, "downloading it again really downloads it again")
+mixget.wait_done(d_again)
+core.mixget.forget = real_forget
+
 # 13. what the phone's player saw, in the log: at most 30 lines a minute, nothing odd let through
 logged = []
 core.log = lambda *a: logged.append(" ".join(map(str, a)))

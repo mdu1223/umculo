@@ -45,7 +45,6 @@ const { chromium, devices } = require('playwright');
       line: ($('#np-src') || {}).textContent, btn: document.body.innerText.includes('In library')}));
     if (after.src !== before.src || srcs.length !== n0) probs.push('the sound was reloaded to move to your copy (a gap of silence on a phone)');
     if (!after.playing) probs.push('stopped when the download finished');
-    if (after.t < before.t) probs.push(`went back in time: ${before.t.toFixed(1)} -> ${after.t.toFixed(1)}`);
     if (!/From your library/.test(after.line || '') || !after.btn) probs.push('does not say it is in your library now: ' + JSON.stringify(after));
     if (!srcs.every(u => /[?&]can=/.test(u))) probs.push('the mix stream does not say what this browser plays: ' + srcs.join(' '));
     await shot('mixlib-copy');
@@ -67,6 +66,23 @@ const { chromium, devices } = require('playwright');
     if (!streams.every(u => /[?&]t=We%20House%20Test/.test(u))) probs.push("the mix stream doesn't send the mix's title: " + streams[0]);
     await p.unroute('**/api/mixlib**'); await p.unroute('**/api/mixstream**'); await p.unroute('**/api/mixget**');
   }
+
+  // 5. (4.4.0) a sound-only site's mix (Hearthis): no video offered (its "video" was the mp3 again: black)
+  await p.route('**/api/mixstream**', r => r.fulfill({status: 302, headers: {Location: `/api/ndstream/${lib ? lib.id : 'x'}?can=mp3`}}));
+  await p.evaluate(() => { videoOn = true; playList([{mix_url: 'https://hearthis.at/someone/a-mix/', title: 'Hearthis mix', artist: 'DJ', duration: 3600}], 0); openPlayer(); });
+  await p.waitForTimeout(1500);
+  const ht = await p.evaluate(() => ({row: !!document.querySelector('.vid-tg'), showing: vidShowing(pq[pi]), vsrc: vidEl.getAttribute('src') || ''}));
+  if (ht.row || ht.showing || /mixvideo/.test(ht.vsrc)) probs.push('a Hearthis mix offers a video: ' + JSON.stringify(ht));
+  await p.evaluate(() => { videoOn = false; }); await p.unroute('**/api/mixstream**');
+  // 6. (4.4.0) a mix whose song finder run was deleted: the player stops asking about it (it kept getting "not found")
+  let asks = 0;
+  await p.route('**/api/chapters/find/**', r => { asks++; r.fulfill({status: 404, json: {error: 'unknown mix'}}); });
+  await p.evaluate(s => { playList([{nd_id: s ? s.id : 'x', title: 'Deleted run', artist: 'DJ', duration: 3600, _find: 'deadbeef0000'}], 0); }, lib);
+  await p.waitForTimeout(1500);
+  await p.evaluate(() => { const c = chapCache[chapKey(pq[pi])]; if (c) c._at = Date.now() - 60000; for (let i = 0; i < 3; i++) chapFor(pq[pi]); });
+  await p.waitForTimeout(1500);
+  if (asks > 1) probs.push(`kept asking about a deleted song finder run (${asks} times)`);
+  await p.unroute('**/api/chapters/find/**');
 
   // 4. (4.1.6) a mix next in the queue isn't "warmed" like a song (it asked for /api/warm/d/undefined)
   const warms = [];

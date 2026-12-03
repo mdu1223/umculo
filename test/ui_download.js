@@ -35,7 +35,7 @@ const { chromium, devices } = require('playwright');
   if (gets.length !== 1) probs.push(`asked to keep the mix ${gets.length} times`);
   await p.waitForFunction(() => /Downloading \d+% · playing as it comes in/.test(($('#np-src') || {}).textContent || ''), null, {timeout: 8000})
     .catch(async () => probs.push('no download progress in the player: ' + await p.evaluate(() => ($('#np-src') || {}).textContent)));
-  const early = await p.evaluate(() => ({showing: vidShowing(pq[pi]), text: document.body.innerText.includes('The video comes on once the sound is here')}));
+  const early = await p.evaluate(() => ({showing: vidShowing(pq[pi]), text: document.body.innerText.includes('The video comes once the sound is here')}));
   if (early.showing || videos.length) probs.push('the video started before the sound was here: ' + JSON.stringify([early, videos]));
   if (!early.text) probs.push('no word that the video comes once the sound is here');
   // 4.4.0: the video is downloaded after the sound, its progress filling the button

@@ -1040,7 +1040,7 @@ def plan(r, fmt="", want=0, can=None, net="home"):
     if cap:
         want = min(want or cap, cap)                 # over the internet: no 2-3 Mbps FLAC stalling a phone on mobile data
     if can is not None:                              # the web player told us what this browser plays
-        playable = suf in can
+        playable = suf in can or (suf == "m4a" and "aac" in can)     # M4A is AAC: a browser listing only "aac" plays it
     else:                                            # an app: it plays the file unless it asked for another format
         playable = fmt in ("", "raw") or fmt == suf
     fits = not want or (not lossless and br <= want + 8) or (fmt == "raw" and not cap)
