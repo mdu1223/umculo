@@ -19,8 +19,9 @@ const { chromium, devices } = require('playwright');
   await p.route('**/api/mixstream**', r => { streams.push(r.request().url()); r.fulfill({status: 302, headers: {Location: `/api/ndstream/${lib.id}?can=mp3`}}); });
   await p.route('**/api/mixfeed/get', r => { gets.push(r.request().postDataJSON()); r.fulfill({json: {show: 's1', request: 'r1', subscribed: false}}); });
   await p.route('**/api/mixget**', r => { looks++;
-    const s = looks < 3 ? {active: true, progress: looks * 30, done: false, have: looks, total: 10, video_ready: false}
-                        : {active: true, progress: 100, done: true, have: 10, total: 10, video_ready: looks >= 4};
+    const s = looks < 3 ? {active: true, progress: looks * 30, done: false, have: looks, total: 10, video_ready: false, video_progress: 0}
+            : looks < 6 ? {active: true, progress: 100, done: true, have: 10, total: 10, video_ready: false, video_progress: 40}
+                        : {active: true, progress: 100, done: true, have: 10, total: 10, video_ready: true, video_progress: 100};
     r.fulfill({json: s}); });
   p.on('request', r => { if (r.url().includes('/api/mixvideo')) videos.push(r.url()); });
 
@@ -37,6 +38,13 @@ const { chromium, devices } = require('playwright');
   const early = await p.evaluate(() => ({showing: vidShowing(pq[pi]), text: document.body.innerText.includes('The video comes on once the sound is here')}));
   if (early.showing || videos.length) probs.push('the video started before the sound was here: ' + JSON.stringify([early, videos]));
   if (!early.text) probs.push('no word that the video comes once the sound is here');
+  // 4.4.0: the video is downloaded after the sound, its progress filling the button
+  await p.waitForFunction(() => /Getting the video… 40%/.test(($('#vid-wait') || {}).textContent || ''), null, {timeout: 15000})
+    .catch(async () => probs.push('the video button does not show the video downloading: ' + await p.evaluate(() => ($('#vid-wait') || {}).textContent)));
+  const fill = await p.evaluate(() => ($('#vid-wait') || {style: {}}).style.getPropertyValue('--p'));
+  if (fill.trim() !== '40%') probs.push('the video button does not fill up with the progress: --p=' + fill);
+  if (videos.length) probs.push('the video was asked for before it had downloaded');
+  await shot('download-video-filling');
   await shot('download-sound-first');
   await p.waitForFunction(() => vidShowing(pq[pi]), null, {timeout: 20000}).catch(() => probs.push('the video did not come on by itself once ready'));
   await p.waitForTimeout(800);
@@ -49,20 +57,22 @@ const { chromium, devices } = require('playwright');
   if (snd.paused) probs.push('the sound stopped when the video came on: ' + JSON.stringify(snd));
   await p.evaluate(() => { $('#player').loop = false; });
 
-  // 2. already streaming it, then Download: the sound carries on (from the download), the video waits for the sound
+  // 2. already streaming it, then Download: the sound carries on with no reload (no silence), the video waits
   looks = 0; streams = []; videos = [];
   await p.evaluate(mix => { MIXES['yt:d2'] = {id: 'yt:d2', url: mix + '2', title: 'Second mix', channel: 'Test Sounds', duration: 3600, thumb: '', source: 'YouTube'};
-    playList([mixItem(MIXES['yt:d2'])], 0); }, MIX);
+    playList([mixItem(MIXES['yt:d2'])], 0); $('#player').loop = true; }, MIX);
   await p.waitForFunction(() => $('#player').readyState >= 2, null, {timeout: 15000});
   await p.evaluate(() => { const a = $('#player'); a.currentTime = Math.min(2, a.duration - 1); });
   await p.waitForTimeout(500);
-  const t1 = await p.evaluate(() => $('#player').currentTime);
+  const t1 = await p.evaluate(() => $('#player').currentTime), src1 = await p.evaluate(() => $('#player').src), n1 = streams.length;
   await p.evaluate(() => mixGet('yt:d2', document.body));
   await p.waitForTimeout(1500);
-  const st2 = await p.evaluate(() => ({dl: pq[pi]._dl, src: $('#player').src, t: $('#player').currentTime, showing: vidShowing(pq[pi]), vsrc: vidEl.getAttribute('src')}));
-  if (!st2.dl || !/dl=1/.test(st2.src)) probs.push('already playing, then Download: the sound did not move to the download: ' + st2.src);
-  if (Math.abs(st2.t - t1) > 1.5) probs.push(`already playing, then Download: not at the same second (${t1.toFixed(1)} -> ${st2.t.toFixed(1)})`);
+  const st2 = await p.evaluate(() => ({dl: pq[pi]._dl, src: $('#player').src, t: $('#player').currentTime, paused: $('#player').paused, showing: vidShowing(pq[pi]), vsrc: vidEl.getAttribute('src')}));
+  if (!st2.dl) probs.push('already playing, then Download: the player does not know it is downloading');
+  if (st2.src !== src1 || streams.length > n1) probs.push('already playing, then Download: the sound was reloaded (a gap of silence): ' + streams.join(' '));
+  if (st2.paused || st2.t < t1) probs.push(`already playing, then Download: the sound stopped or jumped (${t1.toFixed(1)} -> ${st2.t.toFixed(1)})`);
   if (st2.showing || st2.vsrc) probs.push('already playing, then Download: the video kept streaming alongside the download');
+  await p.evaluate(() => { $('#player').loop = false; });
 
   // 3. Umculo was updated while the page stayed open: it loads the new version once nothing is playing
   await p.route('**/api/me', async r => { const res = await r.fetch(); const j = await res.json(); r.fulfill({json: {...j, version: '9.9.9'}}); });

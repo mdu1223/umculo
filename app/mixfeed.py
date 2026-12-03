@@ -501,6 +501,8 @@ def get(b):
     show = core.links.resolve(check_url(b.get("url")))
     e = next((x for x in show["entries"] if x["id"] == show.get("focus")), None) or show["entries"][0]
     video = bool(b.get("video"))
+    if video:
+        core.mixget.want_saved(check_url(b.get("url")))   # the video is downloaded with its sound, and that file is kept
     out = {"show": show["id"], "subscribed": bool(show.get("subscribed"))}
     if b.get("find", True):                         # into the library first, then the song finder listens to it
         out["find"] = core.links.start_find({**show, "video": video}, e, keep=True, get=b.get("get"))
@@ -544,6 +546,13 @@ def stream(h, qs, video=False):
             h.send_header("Content-Length", "0")
             h.end_headers()
             return True
+    if video and not core.video.test_file():
+        d = core.mixget.get(page)
+        local = d.video_path if d and d.video_ready and d.video_path and os.path.exists(d.video_path) else core.mixget.saved_video(page)
+        if local:                                    # downloaded with the sound, or saved with the mix: from here
+            if d:
+                d.last_read = time.time()
+            return core.subsonic.serve_file(h, local, "video/mp4") or True
     core.video.proxy(h, page, core.video.vfmt(core.video.quality(qs)) if video else AUDIO_FMT, "video/mp4" if video else None)
     return True
 

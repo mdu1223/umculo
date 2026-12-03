@@ -7,7 +7,12 @@ Now there is one download per mix. The player is served from the file as it grow
 hasn't arrived yet is waited for), the finished file goes into the library, and the video and the song finder
 start only once the sound is safely here.
 
-GET /api/mixget?u=<page>   -> {"active", "have", "total", "done", "error", "video_ready"}
+GET /api/mixget?u=<page>   -> {"active", "have", "total", "done", "error", "video_ready", "video_progress"}
+POST /api/clientlog        {event, detail}   the web player tells the server what went wrong on the phone (stalls, errors)
+
+4.4.0: the video is downloaded too, once the sound is here (picture only; with its sound when "Save the video" was asked
+for, and then that same file is kept), and played from here: streaming it from the site stalled when YouTube started
+asking for bot checks, and the saved copy wasn't used.
 """
 import hashlib
 import os
@@ -21,6 +26,7 @@ import urllib.request
 core = None
 LOCK = threading.Lock()
 DL = {}                       # mix key -> Download
+WANT_SAVE = set()             # mix keys whose video is to be kept (asked before or after the download started)
 CHUNK = 10 * 1024 * 1024      # asked for in 10 MB pieces, as yt-dlp does (one long request gets slowed down)
 WAIT = 60                     # how long a request waits for a part of the mix that hasn't arrived yet
 KEEP = 3 * 3600               # a finished download's working copy is kept this long after it was last read
@@ -43,12 +49,13 @@ class Download:
         self.path, self.ctype, self.ext = "", "", ""
         self.total = self.have = 0
         self.done, self.error, self.video_ready, self.video_error = False, "", False, ""
+        self.video_path, self.video_progress, self.want_save, self.video_with_sound = "", 0, False, False
         self.started = self.last_read = time.time()
         self.cond = threading.Condition()
 
     def view(self):
         return {"active": True, "have": self.have, "total": self.total, "done": self.done, "error": self.error,
-                "video_ready": self.video_ready, "video_error": self.video_error,
+                "video_ready": self.video_ready, "video_error": self.video_error, "video_progress": self.video_progress,
                 "progress": int(self.have * 100 / self.total) if self.total else 0}
 
     def progress_changed(self, last):
@@ -69,6 +76,7 @@ def start(page):
         if d and not d.error:
             return d
         d = DL[k] = Download(page)
+        d.want_save = k in WANT_SAVE
     threading.Thread(target=_run, args=(d,), daemon=True, name="mixget").start()
     return d
 
@@ -79,9 +87,10 @@ def get(page):
 
 
 def busy():
-    """A mix is downloading: other requests to the same sites wait their turn (bot checks come from asking too much)."""
+    """A mix (or its video) is downloading: other requests to the same sites wait their turn (bot checks come from asking
+    too much)."""
     with LOCK:
-        return any(not d.done and not d.error for d in DL.values())
+        return any((not d.done and not d.error) or (d.done and not d.video_ready and not d.video_error) for d in DL.values())
 
 
 def _link(d, fresh=False):
@@ -153,14 +162,69 @@ def _run(d):
                       if BOT.search(str(ex)) else str(ex)[:200]))
 
 
+def saved_video(page):
+    """The video saved next to this mix's library copy, if there is one."""
+    k = key(page)
+    with core.links.LOCK:
+        files = [f.get("file") for f in core.links.FINDS.values() if f.get("file") and core.links.mix_key((f.get("entry") or {}).get("page")) == k]
+    for path in files:
+        sv = core.video.sidecar(path)
+        if os.path.exists(sv):
+            return sv
+    return ""
+
+
 def _video_ready(d):
-    """The sound is here: now the video (the player turns it on by itself once its address is known)."""
+    """The sound is here: now the video, downloaded once (the player shows it from here and turns it on by itself)."""
     try:
-        if not core.video.test_file():
-            core.video.direct(d.page, core.video.vfmt(core.video.quality()))
-        d.bump(video_ready=True)
+        if core.video.test_file():
+            d.bump(video_path=core.video.test_file(), video_progress=100, video_ready=True, video_with_sound=True)
+            return
+        sv = saved_video(d.page)                     # saved before: nothing to download
+        if sv:
+            d.bump(video_path=sv, video_progress=100, video_ready=True, video_with_sound=True)
+            return
+        q = core.video.quality()
+        with_sound = d.want_save                     # "Save the video": its sound too, so that same file is kept
+        fmt = core.video.save_fmt(q) if with_sound else core.video.vfmt(q)
+        stem = os.path.join(os.path.dirname(d.path), os.path.splitext(os.path.basename(d.path))[0] + "-video")
+
+        def hook(x):
+            tot = x.get("total_bytes") or x.get("total_bytes_estimate") or 0
+            if x.get("status") == "downloading" and tot:
+                d.bump(video_progress=max(d.video_progress, min(99, int((x.get("downloaded_bytes") or 0) * 100 / tot))))
+        for attempt in range(3):
+            try:
+                with core._ydl({"skip_download": False, "format": fmt, "merge_output_format": "mp4", "outtmpl": stem + ".%(ext)s",
+                                "progress_hooks": [hook], "overwrites": True, "noplaylist": True}) as y:
+                    y.extract_info(d.page, download=True)
+                break
+            except Exception as ex:  # noqa: BLE001
+                if not BOT.search(str(ex)) or attempt == 2:
+                    raise
+                log("the video: the site asked for a bot check; trying again in", 20 * (attempt + 1), "s")
+                time.sleep(20 * (attempt + 1))
+        folder = os.path.dirname(stem)
+        got = next((os.path.join(folder, f) for f in os.listdir(folder)
+                    if f.startswith(os.path.basename(stem) + ".") and f.endswith(".mp4")), "")
+        if not got:
+            raise RuntimeError("the video didn't download as mp4")
+        d.bump(video_path=got, video_progress=100, video_ready=True, video_with_sound=with_sound)
+        log(f"{d.page}: the video is here ({os.path.getsize(got) // 1048576} MB, {int(time.time() - d.started)} s after starting)")
     except Exception as ex:  # noqa: BLE001
-        d.bump(video_error="The video isn't available right now" if BOT.search(str(ex)) else "No video for this mix")
+        log(f"{d.page}: no video:", str(ex)[:200])
+        d.bump(video_error="The video isn't available right now (the site is busy)" if BOT.search(str(ex)) else "No video for this mix")
+
+
+def want_saved(page):
+    """'Save the video' was ticked for this mix: download it with its sound, so the same file can be kept.
+    -> the Download (or None when there's no download of it)."""
+    with LOCK:
+        WANT_SAVE.add(key(page))
+        d = DL.get(key(page))
+        if d and not d.error:
+            d.want_save = True
+    return d
 
 
 def wait_done(d, stop=None):
@@ -253,12 +317,14 @@ def tidy():
     with LOCK:
         old = [k for k, d in DL.items() if (d.done or d.error) and now - d.last_read > KEEP]
         gone = [DL.pop(k) for k in old]
+    folder = os.path.join(core.CONFIG["staging"], "mixget")
     for d in gone:
-        if d.path and os.path.exists(d.path):
-            try:
-                os.remove(d.path)
-            except OSError:
-                pass
+        for path in (d.path, d.video_path):          # only the working copies here (never a video saved with a mix)
+            if path and os.path.dirname(path) == folder and os.path.exists(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
 
 
 def _tidier():
@@ -268,6 +334,27 @@ def _tidier():
             tidy()
         except Exception as ex:  # noqa: BLE001
             log("tidying:", ex)
+
+
+CLIENTLOG = {"t": 0.0, "n": 0}
+
+
+def clientlog(b):
+    """What the web player saw on a phone (a stall, an error): one line in the log, at most 30 a minute."""
+    now = time.time()
+    if now - CLIENTLOG["t"] > 60:
+        CLIENTLOG.update(t=now, n=0)
+    CLIENTLOG["n"] += 1
+    if CLIENTLOG["n"] <= 30:
+        clean = lambda s, n: re.sub(r"[^\w .,:;/%()+#=?&'-]", "", str(s or ""))[:n]
+        core.log(f"player ({clean(b.get('device'), 40)}): {clean(b.get('event'), 30)} {clean(b.get('detail'), 300)}")
+    return {"ok": True}
+
+
+def handle_post(path, b):
+    if path == "/api/clientlog":
+        return clientlog(b or {})
+    return None
 
 
 def handle_get(path, qs):

@@ -87,8 +87,17 @@ mixes, and brings in music the user owns or has the right to download.
   it is). The player is served from the file as it grows (`mixget.serve`: ranges, waits for parts not there yet).
 - `/api/mixstream?dl=1` starts it; any later request for that mix plays the download. `fetch_mix` files a copy into
   the library (`links._from_download`); the song finder waits for it instead of opening its own stream.
-- Order, to keep YouTube from asking for bot checks: the sound first; the video only once the sound is here
-  (`video_ready`, then the player turns the video on by itself); the songs the finder hears after that. Mix detail
+- Order, to keep YouTube from asking for bot checks: the sound first; then the video is downloaded (4.4.0,
+  `_video_ready`: picture only, or with its sound when "Save the video" was asked for, `want_saved`/`WANT_SAVE`; a video
+  saved with the mix is used as it is). `/api/mixvideo` plays it from the server (download or saved copy), the site
+  only for a mix just played. `video.run_save` copies the download instead of downloading again. The player's Video
+  button fills with `video_progress` (`vidWait`) and turns on by itself.
+- No reloading the sound to move to the library copy (4.4.0: it was 5 s of silence on an iPhone): the stream and the
+  download are the same file, so later requests simply come from the download. `mixKnown` tells a mix started from
+  anywhere that it's downloading or already yours ("From your library", "In library").
+- The phone's player logs stalls and errors to the server (`plog` → `/api/clientlog`, `player (iPhone 4.4.0): …`).
+- A long file (> 10 min) that needs converting plays at once, converted as it goes (`LONG_LIVE`); the whole converted
+  copy is made in the background (`prepare_later`). Mix detail
   lookups step aside while a download runs (`mixget.busy()`).
 - Mixes on the lock screen (4.3.0): `lockTick` shows the song playing in the mix (the mix as the album); the lock
   screen's next / previous (`mixJump`) jump between its songs, with the 15-second skips turned off for that mix.

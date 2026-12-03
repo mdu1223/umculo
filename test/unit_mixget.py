@@ -71,6 +71,32 @@ mixget.core = core
 mixget.CHUNK = 512 * 1024                            # pieces of 512 KB here, so the test sees several
 mixget.time = types.SimpleNamespace(time=time.time, sleep=lambda s: time.sleep(min(s, 0.05)))
 
+# the site's video download, stood in for (4.4.0: the video is downloaded after the sound)
+import video as vmod
+YDL = []
+def fake_ydl(opts=None):
+    opts = opts or {}
+    class Y:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def extract_info(self, page, download=False, process=True):
+            YDL.append({"page": page, "format": opts.get("format")})
+            if BOTS["n"] > 0:
+                BOTS["n"] -= 1
+                raise RuntimeError("ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot")
+            for hk in opts.get("progress_hooks") or []:
+                hk({"status": "downloading", "downloaded_bytes": 40, "total_bytes": 100})
+            open(opts["outtmpl"].replace("%(ext)s", "mp4"), "wb").write(b"VIDEO-" + page.encode())
+            return {}
+    return Y()
+core._ydl = fake_ydl
+core.video.sidecar = lambda path: os.path.join(os.path.dirname(path), ".video", os.path.splitext(os.path.basename(path))[0] + ".mp4")
+core.video.save_fmt = lambda q: "WITH-SOUND"
+core.video.vfmt = lambda q: "PICTURE-ONLY"
+core.video.quality = lambda qs=None: "1080"
+core.links.FINDS = {}
+
+
 class H:
     def __init__(self, rng=None):
         self.headers = {"Range": rng} if rng else {}
@@ -90,7 +116,10 @@ h = H(); t0 = time.time(); ok = mixget.serve(h, PAGE)
 check(ok and h.status == 200 and h.sent.get("Content-Length") == str(len(DATA)), f"the whole mix, with its length, while downloading: {h.status} {h.sent}")
 check(h.wfile.getvalue() == DATA, f"every byte right ({len(h.wfile.getvalue())} of {len(DATA)})")
 mixget.wait_done(d)
-check(d.done and not mixget.busy(), "finished, and the site is free again")
+for _ in range(100):
+    if d.video_ready or d.video_error: break
+    time.sleep(0.05)
+check(d.done and d.video_ready and not mixget.busy(), "finished (the sound, then its video), and the site is free again")
 check(len(LINKS) == 1, f"the site was asked for the mix once: {len(LINKS)}")
 
 # 2. a skip ahead to a part that hasn't arrived yet waits for it, then plays it
@@ -216,6 +245,70 @@ check(links._shared_download({"id": "s", "candidate": {"long": True, "page": "",
 d.last_read = time.time() - mixget.KEEP - 1
 mixget.tidy()
 check(mixget.get(PAGE) is None and not os.path.exists(d.path), "tidied after 3 hours unplayed")
+
+# 12. (4.4.0) the video: downloaded after the sound, its progress shown, played from here, saved without a second download
+PV = "https://www.youtube.com/watch?v=VVVVVVVVVVV"
+dv = mixget.start(PV); mixget.wait_done(dv)
+for _ in range(100):
+    if dv.video_ready or dv.video_error: break
+    time.sleep(0.05)
+check(dv.video_ready and dv.video_path and open(dv.video_path, "rb").read() == b"VIDEO-" + PV.encode(), f"the video is downloaded after the sound: {dv.video_path} {dv.video_error}")
+check(YDL and YDL[-1]["format"] == "PICTURE-ONLY", f"picture only when it isn't being saved (the sound comes from the audio player): {YDL[-1:]}")
+check(dv.view()["video_progress"] == 100 and not dv.video_with_sound, "100% when it's here")
+PV2 = "https://www.youtube.com/watch?v=WWWWWWWWWWW"
+mixget.want_saved(PV2)                               # "Save the video" ticked before the download even started
+dv2 = mixget.start(PV2); mixget.wait_done(dv2)
+for _ in range(100):
+    if dv2.video_ready or dv2.video_error: break
+    time.sleep(0.05)
+check(dv2.video_ready and dv2.video_with_sound and YDL[-1]["format"] == "WITH-SOUND", f"to be saved: downloaded with its sound, so it can be kept: {YDL[-1:]}")
+BOTS["n"] = 1
+PV3 = "https://www.youtube.com/watch?v=XXXXXXXXXXX"
+dv3 = mixget.start(PV3); mixget.wait_done(dv3)
+for _ in range(200):
+    if dv3.video_ready or dv3.video_error: break
+    time.sleep(0.05)
+check(dv3.video_ready, f"a bot check on the video: asked again a little later: {dv3.video_error}")
+# a video already saved with the mix: used as it is, nothing downloaded
+PV4 = "https://www.youtube.com/watch?v=YYYYYYYYYYY"
+libmix = os.path.join(T, "music", "mixes", "Saved Mix.m4a"); os.makedirs(os.path.dirname(core.video.sidecar(libmix)), exist_ok=True)
+open(libmix, "wb").write(b"a"); open(core.video.sidecar(libmix), "wb").write(b"SAVED-VIDEO")
+core.links.FINDS = {"f9": {"file": libmix, "entry": {"page": PV4}}}
+n_ydl = len(YDL)
+dv4 = mixget.start(PV4); mixget.wait_done(dv4)
+for _ in range(100):
+    if dv4.video_ready or dv4.video_error: break
+    time.sleep(0.05)
+check(dv4.video_path == core.video.sidecar(libmix) and len(YDL) == n_ydl, f"a video saved with the mix is used, not downloaded again: {dv4.video_path}")
+# the player's video comes from here, not streamed from the site
+served = []
+core.subsonic = types.SimpleNamespace(serve_file=lambda h, path, ctype=None: served.append((path, ctype)))
+proxied.clear()
+mixfeed.stream(H(), {"u": [PV]}, video=True)
+check(served and served[-1] == (dv.video_path, "video/mp4") and not proxied, f"the video plays from the download: {served[-1:]} {proxied}")
+mixfeed.stream(H(), {"u": [PV4]}, video=True)
+check(served[-1][0] == core.video.sidecar(libmix), "a saved video plays from the server")
+mixfeed.stream(H(), {"u": ["https://www.youtube.com/watch?v=ZZZZZZZZZZ1"]}, video=True)
+check(proxied == ["https://www.youtube.com/watch?v=ZZZZZZZZZZ1"], "a mix only played: its video streams from the site, as before")
+# saving the video: the download's copy (it has its sound), not a second download
+vmod.core = core
+vmod.test_file = lambda: ""
+core.mixget = mixget
+save_to = os.path.join(T, "music", "mixes", "Second Mix.m4a"); open(save_to, "wb").write(b"a")
+vmod.SAVING[save_to] = {"state": "saving", "message": "", "progress": 0}
+n_ydl = len(YDL)
+vmod.run_save(save_to, PV2)
+check(open(vmod.sidecar(save_to), "rb").read() == b"VIDEO-" + PV2.encode() and len(YDL) == n_ydl and vmod.SAVING[save_to]["state"] == "saved",
+      f"saving the video uses the download (no second download): {vmod.SAVING[save_to]}")
+check(not mixget.busy(), "nothing left downloading")
+
+# 13. what the phone's player saw, in the log: at most 30 lines a minute, nothing odd let through
+logged = []
+core.log = lambda *a: logged.append(" ".join(map(str, a)))
+mixget.CLIENTLOG.update(t=0, n=0)
+for i in range(40):
+    mixget.clientlog({"device": "iPhone 4.4.0", "event": "stall", "detail": f"mix (download) at {i} s <script>"})
+check(len(logged) == 30 and "<script>" not in logged[0] and "player (iPhone 4.4.0): stall" in logged[0], f"30 a minute, cleaned: {len(logged)} {logged[:1]}")
 
 print("OK" if not bad else f"{len(bad)} of {n} failed", f"({n} checks)")
 sys.exit(1 if bad else 0)

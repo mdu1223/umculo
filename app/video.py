@@ -282,7 +282,15 @@ def run_save(path, page):
     tmp_dir = os.path.join(os.path.dirname(out), ".part")
     try:
         os.makedirs(tmp_dir, exist_ok=True)
-        if test_file():
+        d = None if test_file() else core.mixget.want_saved(page)
+        if d:                                        # Download and play is getting the video already: wait for it
+            while not d.video_ready and not d.video_error and not d.error:
+                SAVING[path]["progress"] = d.video_progress
+                time.sleep(2)
+        if d and d.video_ready and d.video_with_sound and d.video_path and os.path.exists(d.video_path):
+            shutil.copyfile(d.video_path, out + ".part")
+            os.replace(out + ".part", out)
+        elif test_file():
             shutil.copy(test_file(), out + ".part")
             os.replace(out + ".part", out)
         else:

@@ -319,6 +319,7 @@ def prepare(r, kbps, out_fmt="mp3"):
 
 
 PREPARING = set()
+LONG_LIVE = 600               # longer than this (a mix): converted as it plays instead of whole first
 
 
 def ready_copy(u, sid, can):
@@ -335,15 +336,23 @@ def ready_copy(u, sid, can):
     final = os.path.join(core.CONFIG["staging"], "transcode", f"{r['id']}.{int(r['mtime'])}.{kbps}.{out_fmt}")
     if os.path.exists(final):
         return True
-    if final not in PREPARING:
-        PREPARING.add(final)
-        def go():
-            try:
-                prepare(r, kbps, out_fmt)
-            finally:
-                PREPARING.discard(final)
-        threading.Thread(target=go, daemon=True).start()
+    prepare_later(r, kbps, out_fmt)
     return False
+
+
+def prepare_later(r, kbps, out_fmt):
+    """Convert it whole in the background (once), for next time."""
+    final = os.path.join(core.CONFIG["staging"], "transcode", f"{r['id']}.{int(r['mtime'])}.{kbps}.{out_fmt}")
+    if final in PREPARING or os.path.exists(final):
+        return
+    PREPARING.add(final)
+
+    def go():
+        try:
+            prepare(r, kbps, out_fmt)
+        finally:
+            PREPARING.discard(final)
+    threading.Thread(target=go, daemon=True).start()
 
 
 def get_song_row(u, sid):
@@ -1118,7 +1127,11 @@ def stream(h, u, params, download=False):
     args = ["ffmpeg", "-v", "error", "-nostdin"] + (["-ss", str(offset)] if offset else []) + \
         ["-i", path, "-map", "0:a:0", "-vn"] + \
         (["-c:a", "libmp3lame", "-b:a", f"{kbps}k", "-f", "mp3"] if out_fmt == "mp3" else ["-c:a", "libopus", "-b:a", f"{kbps}k", "-f", "ogg"]) + ["-"]
-    if p1(params, "prepare") and not offset and h.command != "HEAD":
+    if p1(params, "prepare") and not offset and h.command != "HEAD" and (r["duration"] or 0) > LONG_LIVE:
+        # a long mix: converting it whole first took minutes (a 92-minute mix: 163 s of nothing). It plays now, converted
+        # as it goes (no skipping ahead this time), and the whole converted copy is made for next time.
+        prepare_later(r, kbps, out_fmt)
+    elif p1(params, "prepare") and not offset and h.command != "HEAD":
         # the web player: convert it whole first, then send it with a length, so the browser can buffer and seek
         if prepare(r, kbps, out_fmt):
             rec.update(mode="prepared", start_ms=int((time.time() - t0) * 1000))
