@@ -71,6 +71,25 @@ const { chromium, devices } = require('playwright');
   if (!rowHeart || !rowHeart.drawn || !rowHeart.on) probs.push('no (filled) heart on the player\'s "now in this mix" line: ' + JSON.stringify(rowHeart));
   await shot('mix-like');
   await p.evaluate(() => closeSheet());
+
+  // 2c. (4.5.2) a mix started from its card (streamed, not "Download and play"): it has no song finder id of its own,
+  // so the page asks which run it is; then it has its songs, and the heart, like any other mix
+  const can = await p.evaluate(() => CAN);
+  await p.route('**/api/mixget?**', r => r.fulfill({json: {active: false}}));
+  await p.route('**/api/mixlib?**', r => r.fulfill({json: {nd_id: lib.id, file: true, can_delete: false,
+    find: {id: 'f0000000000b', state: 'done', file: true, count: 3, page: 'https://www.youtube.com/watch?v=sssssssssss'}}}));
+  await p.route('**/api/mixstream?**', r => r.continue({url: new URL(`/api/ndstream/${lib.id}?can=${can}`, base).href}));
+  await p.evaluate(() => { playList([{mix_url: 'https://www.youtube.com/watch?v=sssssssssss', title: 'Stream Mix 066', artist: 'Test Sounds', duration: 3600, _find: '', _mix: 'yt:s1'}], 0);
+    $('#player').loop = true; });
+  await p.waitForFunction(() => $('#player').readyState >= 2, null, {timeout: 15000}).catch(() => probs.push('the streamed mix did not play'));
+  await p.waitForFunction(() => pq[pi]._find === 'f0000000000b' && chapCache['ff0000000000b']?.tracks?.length === 3, null, {timeout: 8000})
+    .catch(async () => probs.push('a mix started from its card never found its songs: ' + JSON.stringify(await p.evaluate(() => ({find: pq[pi]._find, keys: Object.keys(chapCache)})))));
+  await p.evaluate(() => { const a = $('#player'); a.loop = false; a.pause(); a.currentTime = 2.2; });
+  await p.waitForTimeout(900);
+  h = await heart();
+  if (!h || h.hidden || !/Second Song/.test(h.title)) probs.push('a mix started from its card has no heart on the mini player: ' + JSON.stringify(h));
+  m = await meta(); if (!m || m.title !== 'Second Song') probs.push('a mix started from its card: the lock screen does not show the song in the mix: ' + JSON.stringify(m));
+  await p.unroute('**/api/mixget?**'); await p.unroute('**/api/mixlib?**'); await p.unroute('**/api/mixstream?**');
   await p.unroute('**/api/liked?**'); await p.unroute('**/api/like');
 
   // 3. the sleep timer: at the end of the song playing in the mix

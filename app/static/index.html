@@ -3277,12 +3277,19 @@ function vidStop(it) {                         // this mix's video was streaming
   if (vidEl._for === qid(it)) { vidEl.pause(); vidEl.removeAttribute("src"); vidEl.load(); vidEl._for = null; }
 }
 async function mixKnown(it) {                  // started from a card, the history or "Pick up where you left off"
-  if (it._dl || it._inLib) return;
+  if ((it._dl || it._inLib) && it._find) return;
   try {
-    const g = await api(`/api/mixget?u=${encodeURIComponent(it.mix_url)}`);
-    if (g.active && !g.error) { it._dl = true; DLS[it.mix_url] = g; delete vidInfo[qid(it)]; if (!g.video_ready) vidStop(it); watchDownload(it); }
-    else { const r = await api(`/api/mixlib?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}&can=${CAN}`);
-      if (r.nd_id) it._inLib = true; }
+    if (!it._dl && !it._inLib) {
+      const g = await api(`/api/mixget?u=${encodeURIComponent(it.mix_url)}`);
+      if (g.active && !g.error) { it._dl = true; DLS[it.mix_url] = g; delete vidInfo[qid(it)]; if (!g.video_ready) vidStop(it); watchDownload(it); }
+    }
+    // (4.5.2) and its songs: a mix started any other way than "Download and play" didn't know its song finder run, so it
+    // had no "In this mix", no songs on the lock screen and no heart for the song playing
+    const r = await api(`/api/mixlib?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}${it._dl ? "" : "&can=" + CAN}`);
+    if (r.nd_id && !it._dl) it._inLib = true;
+    const f = r.find;
+    if (f?.id && !it._find && (f.file || ["queued", "downloading", "listening"].includes(f.state))) {
+      it._find = f.id; saveQueue(); if (pq[pi] === it) chapFor(it); }
     if (pq[pi] === it && npOpen() && npView !== "lyrics") renderPlayer();
   } catch (e) {}
 }
