@@ -1,4 +1,4 @@
-"""4.3.0: the speakers list when Home Assistant can't be reached (off, restarting, a changed token) says so, instead of a
+"""4.3.0/4.3.1: the speakers list when Home Assistant can't be reached (off, restarting, a changed token) says so, instead of a
 server error with a traceback (found by the nightly review, cast.py). Usage: python3 test/unit_speakers_down.py"""
 import os, sys, tempfile, urllib.error
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
@@ -20,7 +20,8 @@ for name, ex in (("unreachable", urllib.error.URLError("No route to host")), ("t
     cast.ha = boom
     try:
         r = cast.speakers()
-        check(r.get("ready") and r.get("speakers") == [] and "can't be reached" in (r.get("error") or ""), f"{name}: a plain message: {r}")
+        want = "turned down Umculo's access token" if name == "token refused" else "can't be reached"
+        check(r.get("ready") and r.get("speakers") == [] and want in (r.get("error") or ""), f"{name}: a plain message that says what's wrong: {r}")
     except Exception as e:  # noqa: BLE001
         check(False, f"{name}: still fails with {type(e).__name__}: {e}")
 cast.ha = lambda m, p, b=None, timeout=10: [{"entity_id": "media_player.lounge", "state": "idle", "attributes": {"friendly_name": "Lounge"}}]

@@ -141,6 +141,10 @@ def speakers():
         states = ha("GET", "/api/states")
     except (OSError, ValueError) as ex:              # Home Assistant is off, restarting or its token changed: say so
         core.log("speakers: Home Assistant can't be reached:", ex)
+        if getattr(ex, "code", 0) in (401, 403):     # the token was deleted or changed in Home Assistant
+            return {"ready": True, "speakers": [], "error": "Home Assistant turned down Umculo's access token (it was deleted or "
+                    "changed). Make a new one in Home Assistant (your profile → Security → Long-lived access tokens) and paste it "
+                    "in Settings → Speakers."}
         return {"ready": True, "speakers": [], "error": "Home Assistant can't be reached right now. Check it's running, then try again."}
     for s in states:
         e = s.get("entity_id", "")
