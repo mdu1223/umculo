@@ -429,7 +429,7 @@ def forget(page):
                 pass
 
 
-CLIENTLOG = {"t": 0.0, "n": 0}
+CLIENTLOG = {"t": 0.0, "n": 0, "rt": 0.0, "reports": 0}
 
 
 def clientlog(b):
@@ -437,10 +437,23 @@ def clientlog(b):
     now = time.time()
     if now - CLIENTLOG["t"] > 60:
         CLIENTLOG.update(t=now, n=0)
+    clean = lambda s, n: re.sub(r"[^\w .,:;/%()+#=?&'\"-]", "", str(s or ""))[:n]
+    dev = clean(b.get("device"), 40)
+    if b.get("event") == "report":               # (4.5.6) "Report a problem": the note, the player now, its last events
+        if now - CLIENTLOG["rt"] > 60:
+            CLIENTLOG.update(rt=now, reports=0)
+        CLIENTLOG["reports"] += 1
+        if CLIENTLOG["reports"] > 5:                 # at most 5 a minute
+            return {"ok": True}
+        core.log(f"player ({dev}): PROBLEM REPORTED: {clean(b.get('detail'), 300) or '(no note)'}")
+        core.log(f"  now: {clean(b.get('state'), 300)}")
+        lines = b.get("lines") if isinstance(b.get("lines"), list) else []
+        for line in lines[-40:]:
+            core.log(f"  | {clean(line, 200)}")
+        return {"ok": True}
     CLIENTLOG["n"] += 1
     if CLIENTLOG["n"] <= 30:
-        clean = lambda s, n: re.sub(r"[^\w .,:;/%()+#=?&'-]", "", str(s or ""))[:n]
-        core.log(f"player ({clean(b.get('device'), 40)}): {clean(b.get('event'), 30)} {clean(b.get('detail'), 300)}")
+        core.log(f"player ({dev}): {clean(b.get('event'), 30)} {clean(b.get('detail'), 300)}")
     return {"ok": True}
 
 

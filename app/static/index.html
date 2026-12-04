@@ -1240,7 +1240,8 @@ function acctMenu(e, sub) {
          <a href="#" onclick="event.preventDefault(); $('#ytmenu').remove(); openAccount()">Your account</a></div></div><hr>
        ${item(icon("people", 20), "Listen together", "$('#ytmenu').remove(); partySheet()")}
        ${item(`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg>`, "Status", "$('#ytmenu').remove(); openStatus()")}
-       ${item(icon("gear", 20), "Settings", "$('#ytmenu').remove(); openSettings()")}<hr>
+       ${item(icon("gear", 20), "Settings", "$('#ytmenu').remove(); openSettings()")}
+       ${item(`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>`, "Report a problem", "$('#ytmenu').remove(); reportProblem()")}<hr>
        ${item(`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg>`,
          `Appearance: ${THEMES.find(x => x[0] === th)[1].replace("Use device theme", "Device theme")}`, "acctMenu(event, 'theme')", `<span class="ym-go">${icon("right", 18)}</span>`)}
        ${desk() ? item(`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>`, "Keyboard shortcuts", "$('#ytmenu').remove(); keysSheet()") : ""}<hr>
@@ -3347,14 +3348,31 @@ function mixWatch(it, again) {                 // the internet is slow to send a
     if (npOpen()) renderPlayer();
   }, mixWaitMs);
 }
+function devName() { const ua = navigator.userAgent;
+  return (/iPhone|iPad/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : desk() ? "computer" : "phone") + " " + (window.PAGE_V || ""); }
+window.PLOG_RECENT = window.PLOG_RECENT || [];   // (4.5.6) the player's last events, sent with "Report a problem"
+function pnote(event, detail) {
+  PLOG_RECENT.push(`${new Date().toTimeString().slice(0, 8)} ${event} ${detail || ""}`.slice(0, 200));
+  if (PLOG_RECENT.length > 40) PLOG_RECENT.shift();
+}
 function plog(event, detail) {                 // one line in the server's log (at most 30 a minute there)
-  try { const ua = navigator.userAgent, dev = /iPhone|iPad/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : desk() ? "computer" : "phone";
-    navigator.sendBeacon("/api/clientlog", new Blob([JSON.stringify({device: dev + " " + (window.PAGE_V || ""), event, detail})], {type: "application/json"})); } catch (e) {}
+  pnote(event, detail);
+  try { navigator.sendBeacon("/api/clientlog", new Blob([JSON.stringify({device: devName(), event, detail})], {type: "application/json"})); } catch (e) {}
+}
+async function reportProblem() {               // (4.5.6) what the player did lately, to the server's log, with a note
+  const note = prompt("What went wrong? (optional)");
+  if (note === null) return;
+  const it = pq[pi], p = $("#player");
+  const state = it ? `${srcKind(it)} "${it.title}" at ${hms(p.currentTime)} of ${hms(p.duration) || "?"} (its length ${hms(it.duration || 0) || "?"}), ${p.paused ? "paused" : "playing"}, ready ${p.readyState}, video ${videoOn ? "on" : "off"}` : "nothing playing";
+  try { await api("/api/clientlog", {method: "POST", body: JSON.stringify({device: devName(), event: "report", detail: note, state, lines: PLOG_RECENT.slice(-40)})});
+    toast("Sent. The server has what the player did in the last few minutes"); }
+  catch (e) { toast("Couldn't send it: " + e.message); }
 }
 const srcKind = it => !it ? "-" : it.mix_url ? (it._dl ? "mix (download)" : it._inLib ? "mix (library)" : "mix (stream)") : it.nd_id ? "library" : "internet";
 function bindPlayer(it, startAt) {
   const p = $("#player"); let lastT = 0, lastSave = 0, resumed = !startAt;
-  p._item = it; if (!p._fading) try { p.volume = vol(p); } catch (e) {} loadLevels();
+  p._item = it; p._boundAt = Date.now(); p._heard = false; pnote("start", `${srcKind(it)} "${it.title}"`);
+  if (!p._fading) try { p.volume = vol(p); } catch (e) {} loadLevels();
   playedFor = it; it._played = 0;
   p.onloadedmetadata = () => { setTimeout(renderMarks, 0);
     if (p._seekTo != null) { p.currentTime = p._seekTo; p._seekTo = null; resumed = true; }
@@ -3362,8 +3380,16 @@ function bindPlayer(it, startAt) {
     else if (!resumed && startAt && p.duration < LONG) p.currentTime = startAt;     // a restored queue: back to where you were
     resumed = true;
     p.playbackRate = p.duration >= LONG ? store.get("umc_speed", 1) : 1;
+    if (isLong(it) && it.duration > 0) {          // (4.5.6) the player's idea of the length, when it isn't the mix's
+      const d = p.duration;
+      if (!isFinite(d) || !d) plog("length", `${srcKind(it)} "${it.title}" the player has no length (the mix is ${hms(it.duration)})`);
+      else if (Math.abs(d / it.duration - 1) > 0.1) plog("length", `${srcKind(it)} "${it.title}" the player says ${hms(d)}, the mix is ${hms(it.duration)}`);
+    }
   };
-  p.onplaying = () => { errRun = 0; vidSync(); partyPush(); $("#mini-s").textContent = it.artist + (it.q ? " · " + it.q.quality : ""); setPP(false); if (npOpen()) renderPlayer();
+  p.onplaying = () => { if (!p._heard) { p._heard = true; const secs = (Date.now() - p._boundAt) / 1000;   // (4.5.6) the first sound
+      pnote("first sound", `${srcKind(it)} "${it.title}" after ${secs.toFixed(1)} s`);
+      if (secs > 4 && secs < 120 && !document.hidden) plog("slow start", `${srcKind(it)} "${it.title}" first sound after ${secs.toFixed(1)} s, video ${videoOn ? (vidShowing(it) ? "showing" : "on, not showing yet") : "off"}`); }
+    errRun = 0; vidSync(); partyPush(); $("#mini-s").textContent = it.artist + (it.q ? " · " + it.q.quality : ""); setPP(false); if (npOpen()) renderPlayer();
     if (!it.q) api(it.nd_id ? `/api/streaminfo/nd/${it.nd_id}?can=${CAN}` : `/api/streaminfo/d/${it.deezer_id}`).then(q => {
       if (!q.quality) return; it.q = q; if (pq[pi] === it) { $("#mini-s").textContent = it.artist + " · " + q.quality; if (npOpen() && npView !== "lyrics") renderPlayer(); } }).catch(() => {}); };
   p.onseeked = () => { vidSync(); partyPush(); };
@@ -3373,7 +3399,9 @@ function bindPlayer(it, startAt) {
     p._stallT = setTimeout(() => { if (!p.paused && p.readyState < 3 && p._item === it) plog("stall", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, ready ${p.readyState}, network ${p.networkState}`); }, 8000); };
   p.onpause = () => { if (!p._userPause && !p.ended && !sleepAt && !sleepEnd) plog("paused by the browser", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, video ${vidEl.paused ? "paused" : "playing"}`);
     p._userPause = false; vidSync(); partyPush(); setPP(true); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } };
-  p.onended = () => { if (isLong(it)) { store.set(posKey(it), 0); contSave(it, 0, 0); } advance(true); };
+  p.onended = () => { if (isLong(it) && it.duration > 0 && p.currentTime < it.duration * 0.9)     // (4.5.6) "finished" far too soon
+      plog("ended early", `${srcKind(it)} "${it.title}" at ${hms(p.currentTime)} of ${hms(it.duration)} (the player's length ${hms(p.duration) || "?"})`);
+    if (isLong(it)) { store.set(posKey(it), 0); contSave(it, 0, 0); } advance(true); };
   p.onerror = () => { if (!p.src || p.src === location.href) return; errRun++;
     plog("error", `${srcKind(it)} "${it.title}" code ${p.error?.code || "?"} ${(p.error?.message || "").slice(0, 80)}`); toast(errRun >= 3 ? "Several songs wouldn't play; stopped. Check the status page." : "Couldn't play " + it.title);
     $("#mini-s").textContent = "Couldn't play this one · " + it.artist; setPP(true); if (errRun < 3 && pi < pq.length - 1) nextTrack(); };

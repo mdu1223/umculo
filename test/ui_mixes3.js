@@ -118,7 +118,11 @@ async function main() {
   await p.fill('#mx-q', 'soulful'); await tap('.mx-search .btn'); await p.waitForSelector('#mx-results .mxc:not(.sk)', {timeout: 15000}).catch(() => probs.push('no search results'));
   await tap('#mx-results button:has-text("Clear")'); await p.waitForTimeout(400);
   if ((await p.$eval('#mx-results', e => e.innerHTML)).trim()) probs.push('Clear did not clear the results');
-  // 9. the song finder list: Find again on a finished one, and the few
+  // 9. the song finder list: Find again on a finished one, and the few (4.5.6: deleting and stopping above leave the list
+  // empty since 4.x, so download the mix once more first)
+  await p.evaluate(() => mixSheet('t', true)); await p.waitForTimeout(800); await tap('text=Download and play'); await p.waitForTimeout(800);
+  await p.evaluate(() => { $('#player').pause(); closeSheet(); if (desk()) closeNp(); });
+  await waitLib('t', r => r.find && r.find.state === 'done', 90, 'the mix to download again (for the song finder list)');
   await p.evaluate(() => loadMixes()); await p.waitForTimeout(1500); await shot('finder-list');
   const finderText = await p.$eval('#mx-finds', e => e.innerText).catch(() => '');
   if (/mixs\b/.test(finderText)) probs.push('"mixs" in the song finder list');

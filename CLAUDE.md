@@ -103,6 +103,9 @@ mixes, and brings in music the user owns or has the right to download.
   mix after ~1 min and couldn't restart it (4 Dec). Reverted in 4.5.5 (`unit_sent_as_is`). The length needs a plain
   (non-fragmented) MP4 instead, checked on a real iPhone.
 - The phone's player logs stalls and errors to the server (`plog` → `/api/clientlog`, `player (iPhone 4.4.0): …`).
+  4.5.6: also `length` (the player's length >10% off the mix's), `ended early`, `slow start` (first sound > 4 s), and
+  account menu → *Report a problem* (`reportProblem`: a note + the last 40 events from `PLOG_RECENT`, logged as
+  `PROBLEM REPORTED` with `  |` lines). Grep the log for these after an iPhone report.
 - A long file (> 10 min) that needs converting plays at once, converted as it goes (`LONG_LIVE`); the whole converted
   copy is made in the background (`prepare_later`). Mix detail
   lookups step aside while a download runs (`mixget.busy()`).
@@ -142,7 +145,7 @@ Screen tests:
   its arguments. They need Playwright with Chromium.
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,
   `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`,
-  `ui_download`, `ui_mixsongs` (all three after `v27_player.py`). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
+  `ui_download`, `ui_mixsongs`, `ui_report` (all four after `v27_player.py`); `ui_mixes3` on a fresh server (no setup). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
 - `ui_v06`–`ui_v23`, `ui_search`, `ui_shots`, `ui_movein` are from 2.x and out of date.
 - Run screen tests one after another, not while `run_api_tests.sh` runs: they share test ports.
 - In a Playwright helper that takes arguments, pass them through (`p.evaluate(f, arg)`); dropping them

@@ -729,6 +729,8 @@ def start_find(show, e, keep=False, auto=False, owner=None, get=None):
          "tracks": [], "created": time.time(), "keep": keep, "auto": auto, "show_data": {k: show.get(k) for k in
          ("kind", "podcast", "title", "author", "cover", "feed", "url")}, "entry": e, "owner": owner,
          "get": (CFG["auto_get"] and not auto) if get is None else bool(get)}
+    if keep:                                       # (4.5.6) its download is queued from now: playing it meanwhile mustn't
+        f["fetching"] = True                       # start a second one (it waited for a free slot, then ran as well)
     with LOCK:
         FINDS[fid] = f
     save_finds()
@@ -1061,13 +1063,21 @@ def delete_library_mix(b):
 
 
 def delete_find(fid):
-    """Stop it, and remove the mix it downloaded (and its video). Only files in the mixes folder."""
+    """Stop it, and remove the mix it downloaded (and its video). Only files in the mixes folder, in your own music
+    (4.5.6: a family member's run on the admin's mix deleted the admin's mix), and no file another person's run uses."""
     f = FINDS.get(fid) or {}
     files = {p for p in (f.get("local"), f.get("file")) if p}
+    roots = core.users.roots_for(core.users.current())
+    with LOCK:                                   # (4.5.6) a file someone else's run uses isn't this run's to delete
+        others = {p for g in FINDS.values() if g is not f and (g.get("owner") or "admin") != (f.get("owner") or "admin")
+                  for p in (g.get("local"), g.get("file")) if p}
     stop_find(fid)
     core.mixget.forget((f.get("entry") or {}).get("page"))     # its download too (Download and play)
     gone = 0
     for p in files:
+        if p in others or not any(core.within(p, r) for r in roots):
+            log(f"song finder run deleted, its mix kept (not yours): {os.path.basename(p)}")
+            continue
         for q in (p, core.video.sidecar(p)):
             if q and os.path.isfile(q) and core.within(q, core.CONFIG["mixes"]):
                 try:
@@ -1855,6 +1865,7 @@ def init(umculo):
         if f["state"] not in ("done", "failed"):
             f["state"], f["message"] = "queued", "Resumed after restart"
             f.pop("listening_started", None)         # it starts over (first, if you're playing it)
+        f.pop("fetching", None)                      # (4.5.6) no download survives a restart: saved as true, it waited forever
         FINDS[f["id"]] = f
     threading.Thread(target=sub_loop, daemon=True).start()
 

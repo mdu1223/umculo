@@ -332,14 +332,6 @@ def cache_dir():
     return d
 
 
-def cached(did):
-    for ext in ("m4a", "mp3"):
-        p = os.path.join(cache_dir(), f"{did}.{ext}")
-        if os.path.exists(p):
-            return p
-    return None
-
-
 def local_copy(m):
     hit = core.index_get(m["artist"], m["title"])
     return hit["path"] if hit else None
