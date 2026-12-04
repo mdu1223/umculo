@@ -95,6 +95,9 @@ mixes, and brings in music the user owns or has the right to download.
 - No reloading the sound to move to the library copy (4.4.0: it was 5 s of silence on an iPhone): the stream and the
   download are the same file, so later requests simply come from the download. `mixKnown` tells a mix started from
   anywhere that it's downloading or already yours ("From your library", "In library").
+- YouTube's M4A is a fragmented MP4 that also states the whole length in its header; an iPhone adds the two and showed
+  mixes twice as long. `subsonic.frag_patches` / `frag_fix` blank those header fields as the file is sent (`serve_file`,
+  `mixget.serve`; same size, the file on disk is untouched) (4.5.3, `unit_frag_length`).
 - The phone's player logs stalls and errors to the server (`plog` → `/api/clientlog`, `player (iPhone 4.4.0): …`).
 - A long file (> 10 min) that needs converting plays at once, converted as it goes (`LONG_LIVE`); the whole converted
   copy is made in the background (`prepare_later`). Mix detail
@@ -125,7 +128,7 @@ mixes, and brings in music the user owns or has the right to download.
 ## Checks before every commit
     python3 -m compileall -q app
     python3 test/page_check.py              # after editing index.html
-    bash test/run_api_tests.sh              # every suite must print PASS (30 suites)
+    bash test/run_api_tests.sh              # every suite must print PASS (34 suites)
 
 Screen tests:
 - Start a test server with mocks: `TEST_SHAZAM=1 TEST_MIXES=$PWD/test/mixes_fixture.json bash test/v20_env.sh

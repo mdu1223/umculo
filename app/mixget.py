@@ -332,8 +332,14 @@ def serve(h, page):
         h.send_header("Content-Range", f"bytes {start_b}-{end_b}/{d.total}")
     h.send_header("Cache-Control", "no-store")
     h.end_headers()
-    pos, end = start_b, "all sent"
+    pos, end, patches = start_b, "all sent", []
     try:
+        if d.ext in ("m4a", "mp4") and start_b < 65536:   # 4.5.3: YouTube's header states the length twice over (an
+            with d.cond:                                  # iPhone showed mixes twice as long): blank it as it's sent
+                waited = time.time()
+                while d.have < min(d.total, 65536) and not d.done and not d.error and time.time() - waited < WAIT:
+                    d.cond.wait(1)
+            patches = core.subsonic.frag_patches(d.path, d.have)
         with open(d.path, "rb") as fh:
             while pos <= end_b:
                 with d.cond:                         # wait for that part to arrive
@@ -349,7 +355,7 @@ def serve(h, page):
                     end = "nothing to read"
                     return True
                 try:
-                    h.wfile.write(data)
+                    h.wfile.write(core.subsonic.frag_fix(data, pos, patches))
                 except (BrokenPipeError, ConnectionResetError):
                     end = "the player hung up"
                     return True
