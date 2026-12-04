@@ -3256,7 +3256,7 @@ function playAt(fade) {
     p.src = srcFor(it);
     bindPlayer(it, saved);
   }
-  if (it.mix_url) { it._stuck = false; mixWatch(it); mixKnown(it); }
+  if (it.mix_url) { it._stuck = false; it._errAgain = false; mixWatch(it); mixKnown(it); }
   if (isLong(it)) setTimeout(() => { if (pq[pi] === it) chapFor(it); }, 1500);
   p.play().catch(() => {});
   $("#mini").classList.add("on"); miniFor(it); likeNowK = null; likeNowTick(it);
@@ -3373,7 +3373,13 @@ function bindPlayer(it, startAt) {
   p.onpause = () => { if (!p._userPause && !p.ended && !sleepAt && !sleepEnd) plog("paused by the browser", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, video ${vidEl.paused ? "paused" : "playing"}`);
     p._userPause = false; vidSync(); partyPush(); setPP(true); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } };
   p.onended = () => { if (isLong(it)) { store.set(posKey(it), 0); contSave(it, 0, 0); } advance(true); };
-  p.onerror = () => { if (!p.src || p.src === location.href) return; errRun++;
+  p.onerror = () => { if (!p.src || p.src === location.href) return;
+    if (it.mix_url && !it._dl && !it._errAgain && p._item === it) {   // a mix from the site: the site refuses a link now and
+      it._errAgain = true; plog("error, trying again", `${srcKind(it)} "${it.title}" code ${p.error?.code || "?"}`);   // then: the same
+      const t = p.currentTime; $("#mini-s").textContent = "Trying again… " + it.artist;            // mix once more, not the next one
+      setTimeout(() => { if (pq[pi] !== it || p._item !== it) return; p._seekTo = t > 1 ? t : null; p.src = srcFor(it) + "&v=" + Date.now(); p.play().catch(() => {}); }, 2000);
+      return; }
+    errRun++;
     plog("error", `${srcKind(it)} "${it.title}" code ${p.error?.code || "?"} ${(p.error?.message || "").slice(0, 80)}`); toast(errRun >= 3 ? "Several songs wouldn't play; stopped. Check the status page." : "Couldn't play " + it.title);
     $("#mini-s").textContent = "Couldn't play this one · " + it.artist; setPP(true); if (errRun < 3 && pi < pq.length - 1) nextTrack(); };
   p.ontimeupdate = () => { const pc = p.duration ? p.currentTime * 100 / p.duration : 0; $("#mini-prog").style.width = pc + "%"; miniSeekTick(p);
