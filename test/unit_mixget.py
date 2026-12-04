@@ -199,7 +199,7 @@ check(dst.endswith(".m4a"), f"kept as M4A (every phone plays it as it is): {dst}
 
 # 8. the mix stream: Download and play starts it; afterwards the same address plays the download
 PAGE8 = "https://www.youtube.com/watch?v=HHHHHHHHHHH"
-core.users = types.SimpleNamespace(can=lambda p, u=None: True, current=lambda: {})
+core.users = types.SimpleNamespace(can=lambda p, u=None: True, current=lambda: {}, roots_for=lambda u: [T])
 proxied = []
 core.video.proxy = lambda h, page, fmt, ctype=None: proxied.append(page)
 core.links.library_mix = lambda url, title: {"nd_id": "", "file": False, "find": None}

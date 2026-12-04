@@ -1244,7 +1244,58 @@ def cover_bytes(cid):
         s = db.q("SELECT artist, title FROM song WHERE album_id=? ORDER BY disc, track LIMIT 1", (r["id"],), one=True)
         if s:
             got = album_picture(s["artist"], s["title"], track=True)
+            if not got:                              # (4.5.6) tags that don't match the catalogue word for word
+                got = song_cover(s["artist"], s["title"])
     return got
+
+
+def plain_title(t):
+    """A title without its version and featuring parts: "Floating ft KayDeep" -> "Floating",
+    "Where I've Been (feat. P-Tempo) [Alternative Mix]" -> "Where I've Been"."""
+    t = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", t or "")
+    return re.sub(r"\s+(ft|feat|featuring)\.?\s.*$", "", t, flags=re.I).strip()
+
+
+def main_artist(a):
+    """The first artist, without a track number some downloads put in front ("66. Chronical Deep")."""
+    a = re.sub(r"^\s*\d+[.)]\s*", "", a or "")
+    return re.split(r"\s*(?:,|&|\sx\s|\sand\s|\sfeat\.?\s|\sft\.?\s)\s*", a, flags=re.I)[0].strip()
+
+
+def song_cover(artist, title):
+    """(4.5.6) The catalogue's cover for a song that has none of its own, matched loosely: the first artist and the
+    title without its version or featuring parts (the same song's exact version first). Kept in the albumart cache;
+    the music files aren't changed. About 10 songs had no cover because the stricter lookup found nothing."""
+    a, t = main_artist(artist), plain_title(title)
+    if not a or not t or a == "Unknown artist":
+        return None
+    d = os.path.join(core.CONFIG["config"], "albumart")
+    os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, db.h("songpic", core.norm(a), core.norm(title)) + ".jpg")
+    if os.path.exists(f):
+        if os.path.getsize(f) == 0 and time.time() - os.path.getmtime(f) < 7 * 86400:
+            return None
+        if os.path.getsize(f):
+            with open(f, "rb") as fh:
+                return fh.read(), "image/jpeg"
+    data = None
+    try:
+        hits = (core.dz_get("/search/track?limit=15&q=" + urllib.parse.quote(f"{a} {t}"), 86400) or {}).get("data") or []
+        want_a, want_t, full = core.norm(a), core.norm(t), core.norm(title)
+        ok = [x for x in hits if want_a and want_a in core.norm(((x.get("artist") or {}).get("name") or "") + " " + (x.get("title") or ""))
+              and core.norm(plain_title(x.get("title") or "")) == want_t]
+        ok.sort(key=lambda x: 0 if core.norm(x.get("title") or "") == full else 1)
+        for x in ok:
+            al = x.get("album") or {}
+            url = al.get("cover_xl") or al.get("cover_big")
+            if url:
+                data, _hdr = core.http("GET", url, raw=True, timeout=20, retries=1)
+                break
+    except Exception:  # noqa: BLE001
+        data = None
+    with open(f, "wb") as fh:
+        fh.write(data or b"")
+    return (data, "image/jpeg") if data else None
 
 
 def album_picture(artist_name, album_name, track=False):

@@ -24,6 +24,7 @@ if timeout 300 python3 test/unit_mixget.py >/dev/null 2>&1; then echo "PASS mixg
 if timeout 120 python3 test/unit_sent_as_is.py >/dev/null 2>&1; then echo "PASS sent-as-is"; else echo "FAIL sent-as-is"; timeout 120 python3 test/unit_sent_as_is.py | tail -8; FAIL=1; fi
 if python3 test/unit_kept_once.py >/dev/null 2>&1; then echo "PASS kept-once"; else echo "FAIL kept-once"; python3 test/unit_kept_once.py | tail -8; FAIL=1; fi
 if python3 test/unit_clientlog.py >/dev/null 2>&1; then echo "PASS clientlog"; else echo "FAIL clientlog"; python3 test/unit_clientlog.py | tail -8; FAIL=1; fi
+if python3 test/unit_song_cover.py >/dev/null 2>&1; then echo "PASS song-cover"; else echo "FAIL song-cover"; python3 test/unit_song_cover.py | tail -8; FAIL=1; fi
 if python3 test/unit_like_mix_song.py >/dev/null 2>&1; then echo "PASS like-mix-song"; else echo "FAIL like-mix-song"; python3 test/unit_like_mix_song.py | tail -8; FAIL=1; fi
 if python3 test/unit_ytsignin.py >/dev/null 2>&1; then echo "PASS ytsignin"; else echo "FAIL ytsignin"; python3 test/unit_ytsignin.py | tail -8; FAIL=1; fi
 if python3 test/unit_speakers_down.py >/dev/null 2>&1; then echo "PASS speakers-down"; else echo "FAIL speakers-down"; python3 test/unit_speakers_down.py | tail -8; FAIL=1; fi
