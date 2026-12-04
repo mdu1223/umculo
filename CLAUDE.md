@@ -92,6 +92,9 @@ mixes, and brings in music the user owns or has the right to download.
   saved with the mix is used as it is). `/api/mixvideo` plays it from the server (download or saved copy), the site
   only for a mix just played. `video.run_save` copies the download instead of downloading again. The player's Video
   button fills with `video_progress` (`vidWait`) and turns on by itself.
+  Bot checks (`BOT`) and dropped connections (`NET`, 4.5.4) are retried (`VIDEO_WAITS`); only `NO_VIDEO` (a sound-only
+  site) hides the button, every other failure offers Try again. A video saved with the mix (`adopt_saved`) becomes the
+  mix's video, also after it gave up (`/api/mixget` checks); the player keeps looking every 15 s.
 - No reloading the sound to move to the library copy (4.4.0: it was 5 s of silence on an iPhone): the stream and the
   download are the same file, so later requests simply come from the download. `mixKnown` tells a mix started from
   anywhere that it's downloading or already yours ("From your library", "In library").

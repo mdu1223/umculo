@@ -96,6 +96,26 @@ const { chromium, devices } = require('playwright');
   await p.evaluate(() => { $('#player').loop = false; });
   await p.unroute('**/api/mixget/video');
 
+  // 2c. (4.5.4) the internet dropped as the video started: the button says so and offers "Try again" (it vanished), and
+  // a video saved with the mix a few minutes later comes on by itself
+  await p.unroute('**/api/mixget**');
+  let net = 'down';
+  await p.route('**/api/mixget**', r => { const base = {active: true, progress: 100, done: true, have: 10, total: 10, video_progress: 0};
+    r.fulfill({json: net === 'down' ? {...base, video_ready: false, video_error: 'No video right now: no internet connection'}
+      : {...base, video_ready: true, video_progress: 100}}); });
+  await p.evaluate(mix => { MIXES['yt:d4'] = {id: 'yt:d4', url: mix + '4', title: 'Offline mix', channel: 'Test Sounds', duration: 3600, thumb: '', source: 'YouTube'};
+    videoOn = false; mixGet('yt:d4', document.body); $('#player').loop = true; }, MIX);
+  await p.waitForSelector('#vid-wait button:has-text("Try again")', {timeout: 12000})
+    .catch(async () => probs.push('no internet: the video row vanished or has no "Try again": ' + await p.evaluate(() => ($('#vid-wait') || {}).textContent)));
+  if (!/no internet connection/.test(await p.evaluate(() => ($('#vid-wait') || {}).textContent || ''))) probs.push('no internet: the button does not say why');
+  if (await p.$('#vid-wait button:has-text("Sign in to YouTube")')) probs.push('no internet: offers a YouTube sign-in, which would not help');
+  await shot('download-video-no-internet');
+  await p.waitForTimeout(4000);
+  if (!await p.$('#vid-wait')) probs.push('no internet: the video row disappeared after a while');
+  net = 'saved';                                        // the song finder saved the video meanwhile
+  await p.waitForFunction(() => vidShowing(pq[pi]), null, {timeout: 25000}).catch(() => probs.push('a video saved later did not come on by itself'));
+  await p.evaluate(() => { $('#player').loop = false; });
+
   // 3. Umculo was updated while the page stayed open: it loads the new version once nothing is playing
   await p.route('**/api/me', async r => { const res = await r.fetch(); const j = await res.json(); r.fulfill({json: {...j, version: '9.9.9'}}); });
   const toastSeen = p.waitForFunction(() => /is ready: it loads the next time you pause/.test($('#toast').textContent), null, {timeout: 8000}).then(() => true).catch(() => false);

@@ -3294,7 +3294,7 @@ async function mixKnown(it) {                  // started from a card, the histo
   } catch (e) {}
 }
 const DLS = {};                                // mix address -> how its one download is going (Download and play)
-function watchDownload(it, n = 0) {           // the status line, and the video once the sound is here
+function watchDownload(it, n = 0, wait = 3000) {   // the status line, and the video once the sound is here
   if (!it?.mix_url || !it._dl || n > 900) return;
   setTimeout(async () => {
     if (!pq.includes(it)) return;
@@ -3305,23 +3305,24 @@ function watchDownload(it, n = 0) {           // the status line, and the video 
       vi.available = true; vi.loading = false;
       if (!videoOn) { videoOn = true; store.set("umc_video", true); }
       if (pq[pi] === it && npOpen()) { toast("The video is ready"); renderPlayer(); }
-    } else if (r.video_error && vi && vi.loading && !/busy/.test(r.video_error)) { vi.loading = false; vi.available = false; if (pq[pi] === it && npOpen()) renderPlayer(); }
+    } else if (r.video_error === "No video for this mix" && vi && vi.loading) { vi.loading = false; vi.available = false; if (pq[pi] === it && npOpen()) renderPlayer(); }
+    else if (r.video_ready && vi && vi.available && was.video_error && pq[pi] === it && npOpen()) renderPlayer();
     if (pq[pi] === it && npOpen() && (r.progress !== was.progress || r.done !== was.done)) { const s = $("#np-src"); if (s) s.innerHTML = dlLine(it); }
     if (pq[pi] === it && !r.video_ready && (r.video_progress !== was.video_progress || r.done !== was.done || r.video_error !== was.video_error || r.video_wait !== was.video_wait)) {
       const w = $("#vid-wait"); if (w) w.outerHTML = vidWait(it); }
     if (r.error && !was.error && pq[pi] === it) toast("The download stopped: " + r.error);
-    if ((r.done && (r.video_ready || r.video_error)) || r.error || r.active === false && n > 20) return;
-    watchDownload(it, n + 1);
-  }, n ? 3000 : 1500);
+    if ((r.done && (r.video_ready || r.video_error === "No video for this mix")) || r.error || r.active === false && n > 20) return;
+    watchDownload(it, n + 1, r.done && r.video_error ? 15000 : 3000);   // (4.5.4) gave up: still look now and then (a copy saved with the mix comes on by itself)
+  }, n ? wait : 1500);
 }
 function vidWait(it) {                         // the video button, filling up as the video downloads
   const r = DLS[it.mix_url] || {}, pc = r.done ? Math.max(2, r.video_progress || 0) : 0;
   if (r.video_error) return `<span id="vid-wait" class="vid-wait-row"><span class="vid-tg ghost">${icon("video", 17)}<span>${esc(r.video_error)}</span></span>${
-    /busy/.test(r.video_error) ? `<button class="vid-tg" onclick="videoAgain(this)">Try again</button>${me?.user?.is_admin ? `<button class="vid-tg ghost" onclick="ytSignin()">Sign in to YouTube</button>` : ""}` : ""}</span>`;
+    r.video_error !== "No video for this mix" ? `<button class="vid-tg" onclick="videoAgain(this)">Try again</button>${/busy/.test(r.video_error) && me?.user?.is_admin ? `<button class="vid-tg ghost" onclick="ytSignin()">Sign in to YouTube</button>` : ""}` : ""}</span>`;
   const t = !r.done ? "The video comes once the sound is here" : r.video_wait ? esc(r.video_wait) : `Getting the video… ${pc}%`;
   return `<span id="vid-wait" class="vid-tg ghost fill" style="--p:${pc}%" role="progressbar" aria-valuenow="${pc}" aria-valuemin="0" aria-valuemax="100">${r.video_wait ? `<span class="spin"></span>` : icon("video", 17)}<span>${t}</span></span>`;
 }
-async function videoAgain(btn) {                // the video gave up (YouTube busy): one more go
+async function videoAgain(btn) {                // the video gave up (YouTube busy, no internet…): one more go
   const it = pq[pi]; if (!it?.mix_url) return;
   try { DLS[it.mix_url] = await api("/api/mixget/video", {method: "POST", body: JSON.stringify({u: it.mix_url})}); }
   catch (e) { return toast(e.message); }

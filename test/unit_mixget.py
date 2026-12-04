@@ -55,7 +55,12 @@ URL = f"http://127.0.0.1:{srv.server_address[1]}/mix.m4a"
 LINKS = []
 BOTS = {"n": 0}
 VBOTS = {"n": 0}                                    # bot checks on the video only (the sound already got through)
+VNET = {"n": 0}                                     # (4.5.4) the internet drops while the video is asked for
 def direct(page, fmt):
+    if fmt != mixfeed.AUDIO_FMT and VNET["n"] > 0:
+        VNET["n"] -= 1
+        raise RuntimeError("ERROR: [download] Got error: HTTPSConnection(host='rr3---sn-huo15-woc6.googlevideo.com', port=443): "
+                           "Failed to resolve 'rr3---sn-huo15-woc6.googlevideo.com' ([Errno -3] Temporary failure in name resolution)")
     if fmt != mixfeed.AUDIO_FMT and VBOTS["n"] > 0:
         VBOTS["n"] -= 1
         raise RuntimeError("ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot")
@@ -357,6 +362,33 @@ n_before = len(YDL) + LINKS.count(PB3)
 mixget.forget(PB3); time.sleep(1.5)
 check(db3.forgotten and not db3.video_ready, "a deleted mix's video stops trying")
 VBOTS["n"] = 0
+
+# 12b. (4.5.4) the internet dropped for a few minutes as the video started (4 Dec): it waited and tried again (it gave up at
+# once, and the video button vanished)
+mixget.VIDEO_WAITS = [0.2, 0.2, 0.2]
+waits_seen.clear(); VNET["n"] = 2
+PN = "https://www.youtube.com/watch?v=NETNETNET01"
+dn = mixget.start(PN); mixget.wait_done(dn)
+for _ in range(200):
+    if dn.video_ready or dn.video_error: break
+    time.sleep(0.05)
+check(dn.video_ready and any("No internet connection: trying again" in w for w in waits_seen), f"no internet twice, then the video came: {dn.view()} {waits_seen}")
+VNET["n"] = 99                                        # down the whole time: says so, and can be tried again
+PN2 = "https://www.youtube.com/watch?v=NETNETNET02"
+dn2 = mixget.start(PN2); mixget.wait_done(dn2)
+for _ in range(300):
+    if dn2.video_ready or dn2.video_error: break
+    time.sleep(0.05)
+check(dn2.video_error == "No video right now: no internet connection", f"no internet every time: says so (not 'No video for this mix'): {dn2.video_error!r}")
+# meanwhile the song finder saved the video with the mix: the player's next look finds it there
+lib2 = os.path.join(T, "music", "mixes", "Net Mix.m4a"); open(lib2, "wb").write(b"a")
+core.links.FINDS = {"fn": {"file": lib2, "entry": {"page": PN2}}}
+open(core.video.sidecar(lib2), "wb").write(b"SAVED-LATER")
+v = mixget.handle_get("/api/mixget", {"u": [PN2]})
+check(v["video_ready"] and not v["video_error"] and dn2.video_path == core.video.sidecar(lib2),
+      f"gave up, then the video was saved with the mix: it's the mix's video now: {v}")
+VNET["n"] = 0
+core.links.FINDS = {}
 mixget.VIDEO_WAITS = [30, 60, 120, 240]
 mixget.Download.bump = real_bump
 

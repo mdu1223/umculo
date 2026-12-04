@@ -32,6 +32,10 @@ CHUNK = 10 * 1024 * 1024      # asked for in 10 MB pieces, as yt-dlp does (one l
 WAIT = 60                     # how long a request waits for a part of the mix that hasn't arrived yet
 KEEP = 3 * 3600               # a finished download's working copy is kept this long after it was last read
 BOT = re.compile(r"confirm you.re not a bot|Sign in to confirm|HTTP Error 429", re.I)
+NET = re.compile(r"Failed to resolve|name resolution|Name or service not known|timed? ?out|Connection (reset|refused|aborted)|"
+                 r"Network is unreachable|No route to host|Remote end closed|RemoteDisconnected|IncompleteRead|EOF occurred|"
+                 r"urlopen error|Errno -[23]\b", re.I)   # 4.5.4: the internet dropped for a few minutes (4 Dec): try again too
+NO_VIDEO = "No video for this mix"              # the one final answer (a sound-only site): the player hides the button
 EXT = {"audio/mp4": "m4a", "audio/m4a": "m4a", "audio/mpeg": "mp3", "audio/webm": "webm", "audio/ogg": "ogg",
        "audio/opus": "opus", "audio/aac": "aac"}
 AUDIO_ONLY = {"audio/mpeg", "audio/mp4", "audio/ogg"}   # what video.direct says for an mp3 / m4a / opus file: no picture
@@ -186,7 +190,7 @@ def _video_once(d):
     q = core.video.quality()
     _u, _h, ctype = core.video.direct(d.page, core.video.vfmt(q))
     if ctype in AUDIO_ONLY:                          # a sound-only site (Hearthis, Mixcloud): its "best" is the sound again
-        d.bump(video_error="No video for this mix", video_wait="")
+        d.bump(video_error=NO_VIDEO, video_wait="")
         return False
     with_sound = d.want_save                         # "Save the video": its sound too, so that same file is kept
     fmt = core.video.save_fmt(q) if with_sound else core.video.vfmt(q)
@@ -225,15 +229,36 @@ def _video_ready(d):
                 _video_once(d)
                 return
             except Exception as ex:  # noqa: BLE001
-                if not BOT.search(str(ex)) or attempt == len(VIDEO_WAITS) or d.forgotten:
+                busy, net = BOT.search(str(ex)), NET.search(str(ex))
+                if not (busy or net) or attempt == len(VIDEO_WAITS) or d.forgotten:
                     raise
                 w = VIDEO_WAITS[attempt]
-                log(f"the video: YouTube asked for a bot check; trying again in {w} s")
-                d.bump(video_wait=f"YouTube is busy: trying again in {w // 60} min" if w >= 60 else f"YouTube is busy: trying again in {w} s")
+                why = "YouTube is busy" if busy else "No internet connection"
+                log(f"the video: {'YouTube asked for a bot check' if busy else 'the connection failed'}; trying again in {w} s:", str(ex)[:120])
+                d.bump(video_progress=0, video_wait=f"{why}: trying again in {w // 60} min" if w >= 60 else f"{why}: trying again in {w} s")
                 time.sleep(w)
+                if adopt_saved(d):                   # saved with the mix meanwhile (the song finder keeps it too)
+                    return
     except Exception as ex:  # noqa: BLE001
         log(f"{d.page}: no video:", str(ex)[:200])
-        d.bump(video_wait="", video_error="No video right now: YouTube is busy" if BOT.search(str(ex)) else "No video for this mix")
+        if adopt_saved(d):
+            return
+        msg = "No video right now: YouTube is busy" if BOT.search(str(ex)) else \
+            "No video right now: no internet connection" if NET.search(str(ex)) else "Couldn't get the video"
+        d.bump(video_wait="", video_error=msg)
+
+
+def adopt_saved(d):
+    """A video saved next to the mix's library copy (by the song finder or "Save the video") is the mix's video too:
+    -> True when it's here now."""
+    if d.video_ready:
+        return True
+    sv = saved_video(d.page)
+    if not sv:
+        return False
+    d.bump(video_path=sv, video_progress=100, video_ready=True, video_with_sound=True, video_wait="", video_error="")
+    log(f"{d.page}: the video saved with the mix is its video now")
+    return True
 
 
 def video_again(page):
@@ -436,6 +461,8 @@ def handle_post(path, b):
 def handle_get(path, qs):
     if path == "/api/mixget":
         d = get(core.mixfeed.check_url((qs.get("u") or [""])[0]))
+        if d and d.done and d.video_error and d.video_error != NO_VIDEO:
+            adopt_saved(d)                           # it gave up, but the video was saved with the mix since
         return d.view() if d else {"active": False}
     return None
 
