@@ -32,6 +32,7 @@ if python3 test/unit_mix_library_copy.py >/dev/null 2>&1; then echo "PASS mix-li
 if python3 test/unit_new_job.py >/dev/null 2>&1; then echo "PASS new-job"; else echo "FAIL new-job"; python3 test/unit_new_job.py; FAIL=1; fi
 if python3 test/unit_owned_lock.py >/dev/null 2>&1; then echo "PASS owned-lock"; else echo "FAIL owned-lock"; python3 test/unit_owned_lock.py; FAIL=1; fi
 if python3 test/unit_finder_save.py >/dev/null 2>&1; then echo "PASS finder-save"; else echo "FAIL finder-save"; python3 test/unit_finder_save.py; FAIL=1; fi
+if python3 test/unit_proxy_refused.py >/dev/null 2>&1; then echo "PASS proxy-refused"; else echo "FAIL proxy-refused"; python3 test/unit_proxy_refused.py; FAIL=1; fi
 run api      8098 python3 test/v20_api.py 8098 mdu ndpass
 run family   8099 python3 test/v20_family.py 8099
 run api21    8100 python3 test/v21_api.py 8100 mdu ndpass

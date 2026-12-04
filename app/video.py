@@ -247,11 +247,14 @@ def proxy(h, page, fmt, ctype=None):
             up = urllib.request.urlopen(rq, timeout=30)
             break
         except urllib.error.HTTPError as e:
+            with LOCK:
+                URLS.pop((page, fmt), None)                     # this link is no good: the next try gets a fresh one
             if e.code in (403, 404, 410) and attempt == 0:     # the link expired: get a fresh one
-                with LOCK:
-                    URLS.pop((page, fmt), None)
                 continue
-            raise
+            # A fresh link refused too (YouTube does this now and then for a few seconds: nightly review 4 Dec): a
+            # plain answer, not a traceback, so the player can try again instead of skipping to another mix.
+            core.log(f"streaming from the site: it refused the link (HTTP {e.code}), try again shortly:", page)
+            return h.send_json({"error": "The site refused to send it just now. Try again in a moment.", "busy": True}, 503)
     with up:
         h.send_response(up.status)
         for k in ("Content-Length", "Content-Range", "Accept-Ranges"):
