@@ -12,7 +12,6 @@ import json
 import os
 import re
 import shutil
-import struct
 import subprocess
 import threading
 import time
@@ -622,115 +621,8 @@ def trim_cache():
             pass
 
 
-_FRAG = {}                                      # path -> ((size, mtime), patches)
-
-
-def frag_patches(path, have=None):
-    """(4.5.3) YouTube's DASH M4A (what "Download and play" keeps, 4.2.0+) is a fragmented MP4 whose header also states
-    the whole length. Its fragments add up to the whole length too, so an iPhone (which reads it the strict way: header
-    + fragments) showed every such mix twice as long. -> [(offset, zero bytes)] that blank the header's length fields
-    (mvhd, tkhd, mdhd), the same size so nothing moves; [] for any other file. `have`: bytes there so far (a download)."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return []
-    sig = (st.st_size, st.st_mtime)
-    hit = _FRAG.get(path)
-    if hit and hit[0] == sig:
-        return hit[1]
-    have = st.st_size if have is None else min(have, st.st_size)
-    out, done = [], False
-    try:
-        with open(path, "rb") as fh:
-            pos = 0
-            while pos + 8 <= have:                       # the top-level boxes, header to header
-                fh.seek(pos)
-                h16 = fh.read(16)
-                size, typ = struct.unpack(">I4s", h16[:8])
-                hdr = 8
-                if size == 1 and len(h16) == 16:
-                    size, hdr = struct.unpack(">Q", h16[8:16])[0], 16
-                elif size == 0:
-                    size = st.st_size - pos
-                if size < hdr:
-                    break
-                if typ == b"moov":
-                    if pos + size > have:
-                        return []                        # not all here yet: ask again later (not remembered)
-                    if size > 16_000_000:
-                        break
-                    fh.seek(pos + hdr)
-                    moov = fh.read(size - hdr)
-                    done = True
-                    if b"mvex" in _children(moov):           # fragmented (its samples are in the fragments)
-                        out = _len_fields(moov, pos + hdr)
-                    break
-                if typ in (b"moof", b"mdat") or pos > 64_000_000:
-                    done = True                          # the media started without a moov: nothing to fix
-                    break
-                pos += size
-            else:
-                done = have >= st.st_size
-    except (OSError, struct.error):
-        return []
-    if done:
-        _FRAG[path] = (sig, out)
-    return out
-
-
-def _children(b):
-    """The types of the boxes directly inside this box's body."""
-    out, p = [], 0
-    while p + 8 <= len(b):
-        size, typ = struct.unpack(">I4s", b[p:p + 8])
-        if size < 8:
-            break
-        out.append(typ)
-        p += size
-    return out
-
-
-def _len_fields(buf, base):
-    """The mvhd / tkhd / mdhd length fields inside a moov (buf starts at file offset base) that aren't 0 yet."""
-    out = []
-    def walk(b, off):
-        p = 0
-        while p + 8 <= len(b):
-            size, typ = struct.unpack(">I4s", b[p:p + 8])
-            if size < 8 or p + size > len(b):
-                return
-            body, at = b[p + 8:p + size], off + p + 8
-            ver = body[0] if body else 0
-            spot = None
-            if typ == b"mvhd" or typ == b"mdhd":
-                spot = (24, 8) if ver == 1 else (16, 4)      # version+flags, created, modified, timescale, then duration
-            elif typ == b"tkhd":
-                spot = (28, 8) if ver == 1 else (20, 4)      # version+flags, created, modified, track id, reserved, then duration
-            elif typ in (b"trak", b"mdia"):
-                walk(body, at)
-            if spot and len(body) >= spot[0] + spot[1] and any(body[spot[0]:spot[0] + spot[1]]):
-                out.append((at + spot[0], bytes(spot[1])))
-            p += size
-    walk(buf, base)
-    return out
-
-
-def frag_fix(data, pos, patches):
-    """The bytes from pos with the patches laid over the parts they cover."""
-    if not patches or pos > patches[-1][0] + 8:
-        return data
-    b = None
-    for off, rep in patches:
-        a, z = max(off, pos), min(off + len(rep), pos + len(data))
-        if a < z:
-            b = b or bytearray(data)
-            b[a - pos:z - pos] = rep[a - off:z - off]
-    return bytes(b) if b is not None else data
-
-
 def serve_file(h, path, ctype=None):
     size = os.path.getsize(path)
-    patches = frag_patches(path) if path.lower().endswith((".m4a", ".mp4", ".m4b")) and ctype != "video/mp4" else []
     ctype = ctype or {"m4a": "audio/mp4", "mp3": "audio/mpeg", "flac": "audio/flac", "ogg": "audio/ogg",
                       "opus": "audio/ogg", "wav": "audio/wav", "aac": "audio/aac"}.get(path.rsplit(".", 1)[-1].lower(),
                                                                                       "application/octet-stream")
@@ -755,15 +647,14 @@ def serve_file(h, path, ctype=None):
         return
     with open(path, "rb") as fh:
         fh.seek(start)
-        left, at = end - start + 1, start
+        left = end - start + 1
         try:
             while left > 0:
                 chunk = fh.read(min(65536, left))
                 if not chunk:
                     break
-                h.wfile.write(frag_fix(chunk, at, patches))
+                h.wfile.write(chunk)
                 left -= len(chunk)
-                at += len(chunk)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
