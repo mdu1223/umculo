@@ -17,6 +17,9 @@ const { chromium, devices } = require('playwright');
   // the site and the server's download, stood in for
   let streams = [], gets = [], looks = 0, videos = [];
   await p.route('**/api/mixstream**', r => { streams.push(r.request().url()); r.fulfill({status: 302, headers: {Location: `/api/ndstream/${lib.id}?can=mp3`}}); });
+  // (4.6.0) an iPhone asks for the mix as HLS (/api/mixhls, same dl=1); here it's answered with the file, as the server does
+  // when there's no playlist to make
+  await p.route('**/api/mixhls**', r => { streams.push(r.request().url()); r.fulfill({status: 302, headers: {Location: `/api/ndstream/${lib.id}?can=mp3`}}); });
   await p.route('**/api/mixfeed/get', r => { gets.push(r.request().postDataJSON()); r.fulfill({json: {show: 's1', request: 'r1', subscribed: false}}); });
   await p.route('**/api/mixget**', r => { looks++;
     const s = looks < 3 ? {active: true, progress: looks * 30, done: false, have: looks, total: 10, video_ready: false, video_progress: 0}

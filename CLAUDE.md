@@ -98,6 +98,15 @@ mixes, and brings in music the user owns or has the right to download.
 - No reloading the sound to move to the library copy (4.4.0: it was 5 s of silence on an iPhone): the stream and the
   download are the same file, so later requests simply come from the download. `mixKnown` tells a mix started from
   anywhere that it's downloading or already yours ("From your library", "In library").
+- **Safari and iPhones get long mixes as HLS (4.6.0, `hls.py`, `/api/mixhls?u=` or `?nd=`):** YouTube's fragmented M4A
+  shows 2× its length there (the second half of the seek bar was silence) and doesn't start until the whole file is
+  in. The playlist is made from the file's own index (sidx: init = ftyp+moov, pieces of ~30 s with byte ranges); each
+  piece comes from the file the playlist was made from (download/site via `/api/mixstream`, library copy via
+  `/api/ndstream/<id>` — a library copy has cover art written in, so its byte positions differ). No index (MP3, plain
+  MP4) → 302 to the normal stream. Player: `HLS` (Safari UA + canPlayType mpegurl), `srcFor` (HLS for long mixes),
+  `fileSrc` (the file: offline saving; a mix saved offline plays its file). Stream keys accepted on `/api/mixstream` and
+  `/api/mixhls` (Safari fetches the pieces itself). No Web Audio on Safari (HLS goes silent through it; the visualiser
+  keeps the beat). Checked in real Safari on the test Mac (`~/server/safari-test/umculo_e2e.py`); `ui_hls`, `unit_hls`.
 - Don't edit a mix's bytes as they're sent: 4.5.3 blanked the length in YouTube's fragmented M4A header (an iPhone
   showed those mixes twice as long), and with an edit list (`elst`) still giving the whole length the iPhone stopped the
   mix after ~1 min and couldn't restart it (4 Dec). Reverted in 4.5.5 (`unit_sent_as_is`). The length needs a plain
@@ -150,7 +159,7 @@ Screen tests:
   its arguments. They need Playwright with Chromium.
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,
   `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`,
-  `ui_download`, `ui_mixsongs`, `ui_report` (all four after `v27_player.py`); `ui_mixes3` on a fresh server (no setup). `ui_mixretry` after `v27_player.py` (nightly PR #7). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
+  `ui_download`, `ui_mixsongs`, `ui_report`, `ui_hls` (all five after `v27_player.py`); `ui_mixes3` on a fresh server (no setup). `ui_mixretry` after `v27_player.py` (nightly PR #7). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
 - `ui_v06`–`ui_v23`, `ui_search`, `ui_shots`, `ui_movein` are from 2.x and out of date.
 - Run screen tests one after another, not while `run_api_tests.sh` runs: they share test ports.
 - In a Playwright helper that takes arguments, pass them through (`p.evaluate(f, arg)`); dropping them

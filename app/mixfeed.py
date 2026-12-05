@@ -579,6 +579,8 @@ def handle_get(h, path, qs):
             return h.send_json({"error": str(ex)}, 400) or True
     if path == "/api/mixstream":
         return stream(h, qs)
+    if path == "/api/mixhls":                      # Safari and iPhones: the mix as HLS (4.6.0, hls.py)
+        return core.hls.serve(h, qs)
     if path == "/api/mixdj":
         try:
             return h.send_json(dj_page(qs)) or True

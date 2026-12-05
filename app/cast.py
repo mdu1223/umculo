@@ -23,7 +23,7 @@ import urllib.request
 
 core = None
 LOCK = threading.Lock()
-KEY_PATHS = re.compile(r"^/api/(ndstream|stream|ndcover|video)/")
+KEY_PATHS = re.compile(r"^/api/(ndstream|stream|ndcover|video)/|^/api/(mixstream|mixhls)$")   # mixes too (4.6.0: Safari fetches HLS pieces itself)
 TTL = 12 * 3600
 SESS = {}                      # entity -> {"user", "items", "i", "started", "paused", "at"}
 CFG = {"url": "", "token": "", "media_base": ""}

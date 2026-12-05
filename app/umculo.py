@@ -65,6 +65,7 @@ import alarms  # noqa: E402
 import inbox  # noqa: E402
 import mixfeed  # noqa: E402
 import mixget  # noqa: E402
+import hls  # noqa: E402
 import ytsignin  # noqa: E402
 import security  # noqa: E402
 import jellyfin  # noqa: E402
@@ -73,7 +74,7 @@ import mixtidy  # noqa: E402
 import likes  # noqa: E402
 
 # --------------------------------------------------------------------------- config
-VERSION = "4.5.6"
+VERSION = "4.6.0"
 E = os.environ.get
 CONFIG = {
     "port": int(E("PORT", "8095")),
@@ -2875,6 +2876,7 @@ def main():
     inbox.init(sys.modules[__name__])
     mixfeed.init(sys.modules[__name__])
     mixget.init(sys.modules[__name__])
+    hls.init(sys.modules[__name__])
     ytsignin.init(sys.modules[__name__])
     load_jobs()
     links.after_jobs()

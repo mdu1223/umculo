@@ -1,0 +1,121 @@
+"""4.6.0: Safari and iPhones get long mixes as HLS made from the file's own index (hls.py). Builds real files with ffmpeg:
+the playlist must add up to the real length, its pieces must join up exactly (start of file + every piece = a file that
+plays the whole length), files without an index get no playlist (the normal stream instead), each source sends its
+pieces to the right address, and stream keys work on the mix addresses.
+Usage: python3 test/unit_hls.py"""
+import io, os, re, subprocess, sys, tempfile, threading, time, types
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
+T = tempfile.mkdtemp()
+for k, v in {"CONFIG_DIR": T + "/config", "MUSIC_DIR": T + "/music", "STAGING_DIR": T + "/staging"}.items():
+    os.environ[k] = v
+    os.makedirs(v, exist_ok=True)
+import umculo as core, hls, mixget, links, mixfeed, cast
+for m in (hls, mixget, links, mixfeed, cast):
+    m.core = core
+core.hls, core.mixget, core.links, core.mixfeed, core.cast = hls, mixget, links, mixfeed, cast
+LOG = []
+core.log = lambda *a: LOG.append(" ".join(map(str, a)))
+bad = []; n = 0
+def check(ok, what):
+    global n; n += 1
+    if not ok: bad.append(what); print("FAIL", what)
+
+def ff(out, *args, secs=95):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={secs}:sample_rate=44100",
+                    "-c:a", "aac", "-b:a", "96k", *args, out], check=True)
+def dur(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True, text=True)
+    return float(r.stdout.strip() or 0)
+
+FRAG, PLAIN, MP3 = T + "/frag.m4a", T + "/plain.m4a", T + "/mix.mp3"
+ff(FRAG, "-movflags", "+frag_keyframe+empty_moov+default_base_moof+dash+global_sidx", "-frag_duration", "10000000", "-f", "mp4")
+ff(PLAIN, "-movflags", "+faststart")
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=5", "-c:a", "libmp3lame", MP3], check=True)
+data = open(FRAG, "rb").read()
+
+# 1. the playlist: real length, about 30 s pieces, ranges that join up exactly
+text = hls.playlist(data[:hls.HEAD], "/seg")
+check(text and text.startswith("#EXTM3U") and text.rstrip().endswith("#EXT-X-ENDLIST"), "a playlist for a fragmented M4A with an index")
+durs = [float(x) for x in re.findall(r"#EXTINF:([\d.]+),", text or "")]
+check(abs(sum(durs) - 95) < 0.5, f"its pieces add up to the real length ({sum(durs):.2f} s of 95)")
+check(len(durs) == 4 and max(durs) <= 30.5, f"pieces of about 30 s, joined from the index's 10 s ones: {durs}")
+init = re.search(r'BYTERANGE="(\d+)@0"', text); ranges = [tuple(map(int, x)) for x in re.findall(r"#EXT-X-BYTERANGE:(\d+)@(\d+)", text)]
+pos = ranges[0][1]
+for size, off in ranges:
+    check(off == pos, f"pieces follow on without gaps ({off} vs {pos})"); pos = off + size
+check(pos == len(data) or data[pos + 4:pos + 8] == b"mfra", f"the last piece ends at the end of the audio (only ffmpeg's own index after it: {data[pos + 4:pos + 8]})")
+joined = data[:int(init.group(1))] + b"".join(data[off:off + size] for size, off in ranges)
+open(T + "/joined.m4a", "wb").write(joined)
+check(abs(dur(T + "/joined.m4a") - 95) < 0.5, f"start of the file + every piece = the whole mix ({dur(T + '/joined.m4a'):.2f} s)")
+check(int(re.search(r"#EXT-X-TARGETDURATION:(\d+)", text).group(1)) >= max(durs), "the target duration covers the longest piece")
+check(hls.playlist(open(PLAIN, "rb").read()[:hls.HEAD], "/seg") is None, "a plain MP4: no playlist")
+check(hls.playlist(open(MP3, "rb").read(), "/seg") is None, "an MP3: no playlist")
+check(hls.playlist(data[:200], "/seg") is None, "only the first bytes (the index not there yet): no playlist")
+
+class H:
+    command = "GET"
+    def __init__(self): self.status, self.sent, self.wfile = None, {}, io.BytesIO(); self.headers = {}
+    def send_response(self, s): self.status = s
+    def send_header(self, k, v): self.sent[k] = v
+    def end_headers(self): pass
+    def send_json(self, d, code=200): self.status = code; self.wfile.write(str(d).encode())
+
+# 2. a song in the library
+ROW = {"suffix": "m4a", "path": FRAG}
+core.server = types.SimpleNamespace(get_song_row=lambda u, sid: ROW if sid == "abc123" else (_ for _ in ()).throw(LookupError()))
+core.users = types.SimpleNamespace(current=lambda: {"id": "u1"}, can=lambda p, u=None: True)
+h = H(); hls.serve(h, {"nd": ["abc123"], "can": ["mp3,m4a,aac,flac"], "k": ["KEY1"]})
+body = h.wfile.getvalue().decode()
+check(h.status == 200 and h.sent.get("Content-Type") == "application/vnd.apple.mpegurl", f"a library mix: a playlist ({h.status})")
+check("/api/ndstream/abc123?can=mp3%2Cm4a%2Caac%2Cflac&k=KEY1" in body, "its pieces come from your copy, with the stream key")
+h = H(); hls.serve(h, {"nd": ["abc123"], "can": ["mp3,opus"]})
+check(h.status == 302 and h.sent["Location"].startswith("/api/ndstream/abc123"), "a browser that can't play M4A as it is: the normal stream")
+ROW["suffix"] = "mp3"; ROW["path"] = MP3
+h = H(); hls.serve(h, {"nd": ["abc123"], "can": ["mp3,m4a,aac"]})
+check(h.status == 302, "an MP3 mix: the normal stream")
+ROW["suffix"], ROW["path"] = "m4a", FRAG
+
+# 3. a mix downloading now (Download and play): from the download, through mixstream
+PAGE = "https://www.youtube.com/watch?v=HLSHLSHLS01"
+d = mixget.Download(PAGE); d.path, d.ext, d.ctype, d.total, d.have, d.done = FRAG, "m4a", "audio/mp4", len(data), len(data), True
+with mixget.LOCK:
+    mixget.DL[d.key] = d
+mixfeed.check_url = lambda u: u
+h = H(); hls.serve(h, {"u": [PAGE], "t": ["A Mix"], "can": ["mp3,m4a,aac"], "k": ["KEY2"]})
+body = h.wfile.getvalue().decode()
+check(h.status == 200 and "/api/mixstream?u=https%3A%2F%2Fwww.youtube.com" in body and "k=KEY2" in body,
+      f"a mix downloading: a playlist whose pieces come through mixstream (the download) {h.status}")
+check("dl=1" not in body, "the pieces don't start another download")
+check(any("playlist from the download" in x for x in LOG), "the log says where it came from")
+# while the start is still arriving: it waits for it
+with mixget.LOCK:
+    mixget.DL.clear()
+d2 = mixget.Download(PAGE); d2.path, d2.ext, d2.ctype, d2.total, d2.have = T + "/growing.m4a", "m4a", "audio/mp4", len(data), 300
+open(d2.path, "wb").write(data[:300])
+with mixget.LOCK:
+    mixget.DL[d2.key] = d2
+def arrive():
+    time.sleep(0.4); open(d2.path, "wb").write(data); d2.bump(have=len(data), done=True)
+threading.Thread(target=arrive, daemon=True).start()
+h = H(); hls.serve(h, {"u": [PAGE], "can": ["mp3,m4a,aac"]})
+check(h.status == 200 and h.wfile.getvalue().startswith(b"#EXTM3U"), "while the start is still arriving: it waits for it, then the playlist")
+with mixget.LOCK:
+    mixget.DL.clear()
+
+# 4. not downloading: your library copy; in tests (no site), otherwise the normal stream
+links.library_mix = lambda url, title: {"nd_id": "abc123"}
+h = H(); hls.serve(h, {"u": [PAGE], "can": ["mp3,m4a,aac"]})
+check(h.status == 200 and "/api/ndstream/abc123" in h.wfile.getvalue().decode(), "a mix in your library: the playlist from your copy")
+links.library_mix = lambda url, title: {}
+core.video = types.SimpleNamespace(test_file=lambda: "x")
+h = H(); hls.serve(h, {"u": [PAGE], "t": ["A Mix"], "can": ["mp3,m4a"], "dl": ["1"], "k": ["K"]})
+check(h.status == 302 and h.sent["Location"].startswith("/api/mixstream?u=") and "dl=1" in h.sent["Location"] and "k=K" in h.sent["Location"],
+      f"nothing to make a playlist from: the normal stream, with everything it was asked with ({h.sent.get('Location')})")
+
+# 5. stream keys work on the mix addresses (Safari fetches the pieces itself)
+check(cast.KEY_PATHS.match("/api/mixhls") and cast.KEY_PATHS.match("/api/mixstream") and cast.KEY_PATHS.match("/api/ndstream/x"),
+      "stream keys are accepted for /api/mixhls and /api/mixstream")
+check(not cast.KEY_PATHS.match("/api/mixhlsx") and not cast.KEY_PATHS.match("/api/mixes"), "and nowhere else new")
+
+print(f"HLS {'OK' if not bad else 'PROBLEMS'} ({n - len(bad)}/{n})")
+sys.exit(1 if bad else 0)

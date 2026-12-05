@@ -1,0 +1,193 @@
+"""HLS for Safari and iPhones (4.6.0).
+
+YouTube's M4A is a fragmented MP4. Safari shows it exactly twice as long (the header states the length, and so do the
+fragments), so the second half of the seek bar was silence; and while it is still downloading Safari plays nothing
+until it has every fragment (a 68 MB mix at 1.2 MB/s: a minute of silence). Tested on the Safari test Mac (5 Dec).
+
+Apple's own streaming format fixes both without touching the file: a playlist made from the file's index (sidx) lists
+the start of the file (ftyp + moov) as the init segment and then every piece with its exact length and byte range.
+Safari plays the first piece at once, knows the real length, and seeks anywhere. Each piece is fetched from the same
+file the playlist was made from (a library copy has the cover art written into it, so its byte positions differ from
+YouTube's):
+  - downloading now (Download and play): the download, through /api/mixstream (it is YouTube's file, byte for byte)
+  - in your library: your copy, through /api/ndstream/<id>
+  - straight from the site: the start of YouTube's file is read once; the pieces come through /api/mixstream
+Anything that isn't a fragmented MP4 with an index (an MP3, a plain MP4) is simply redirected to its normal stream.
+
+GET /api/mixhls?u=<mix page>&t=&can=&dl=&k=     a mix
+GET /api/mixhls?nd=<song id>&can=&k=            a long song in the library
+"""
+import os
+import struct
+import time
+import urllib.parse
+import urllib.request
+
+core = None
+HEAD = 2_000_000                 # the start of the file: ftyp, moov (with cover art) and the index
+PIECE = 30.0                     # pieces of about 30 s (YouTube's index has one per ~10 s: fewer requests)
+WAIT = 25
+
+
+def playlist(head, seg_url, piece=PIECE):
+    """The m3u8 text for a fragmented MP4 whose first bytes are `head`; None if it has no moov with mvex + sidx."""
+    pos, moov, sidx = 0, None, None
+    while pos + 8 <= len(head):
+        size, typ = struct.unpack(">I4s", head[pos:pos + 8])
+        hdr = 8
+        if size == 1 and pos + 16 <= len(head):
+            size, hdr = struct.unpack(">Q", head[pos + 8:pos + 16])[0], 16
+        if size < hdr:
+            return None
+        if typ == b"moov":
+            moov = (pos, size, hdr)
+        elif typ == b"sidx":
+            sidx = (pos, size, hdr)
+            break
+        elif typ in (b"moof", b"mdat"):
+            return None
+        pos += size
+    if not moov or not sidx or sidx[0] + sidx[1] > len(head):
+        return None
+    body = head[moov[0] + moov[2]:moov[0] + moov[1]]
+    kids, p = set(), 0
+    while p + 8 <= len(body):
+        sz, t = struct.unpack(">I4s", body[p:p + 8])
+        if sz < 8:
+            break
+        kids.add(t)
+        p += sz
+    if b"mvex" not in kids:
+        return None
+    b = head[sidx[0] + sidx[2]:sidx[0] + sidx[1]]
+    ver = b[0]
+    timescale = struct.unpack(">I", b[8:12])[0]
+    if ver == 0:
+        first = struct.unpack(">I", b[16:20])[0]
+        o = 20
+    else:
+        first = struct.unpack(">Q", b[20:28])[0]
+        o = 28
+    count = struct.unpack(">H", b[o + 2:o + 4])[0]
+    o += 4
+    if not timescale or not count or len(b) < o + 12 * count:
+        return None
+    off = sidx[0] + sidx[1] + first
+    refs = []
+    for _ in range(count):
+        ref, dur, _sap = struct.unpack(">III", b[o:o + 12])
+        o += 12
+        if ref & 0x80000000:                      # an index of indexes: not what YouTube writes; leave it alone
+            return None
+        refs.append((off, ref & 0x7FFFFFFF, dur / timescale))
+        off += ref & 0x7FFFFFFF
+    segs, cur = [], None
+    for start, size, dur in refs:                 # neighbouring pieces joined to about `piece` seconds
+        if cur and cur[2] + dur <= piece + 0.5:
+            cur = (cur[0], cur[1] + size, cur[2] + dur)
+        else:
+            if cur:
+                segs.append(cur)
+            cur = (start, size, dur)
+    segs.append(cur)
+    lines = ["#EXTM3U", "#EXT-X-VERSION:7", f"#EXT-X-TARGETDURATION:{int(max(d for _, _, d in segs)) + 1}",
+             "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS", f'#EXT-X-MAP:URI="{seg_url}",BYTERANGE="{sidx[0]}@0"']
+    for start, size, dur in segs:
+        lines += [f"#EXTINF:{dur:.5f},", f"#EXT-X-BYTERANGE:{size}@{start}", seg_url]
+    lines.append("#EXT-X-ENDLIST")
+    return "\n".join(lines) + "\n"
+
+
+def _read(path, n=HEAD):
+    with open(path, "rb") as fh:
+        return fh.read(n)
+
+
+def _remote_head(page):
+    url, hdrs, _ctype = core.video.direct(page, core.mixfeed.AUDIO_FMT)
+    rq = urllib.request.Request(url, headers={**(hdrs or {}), "Range": f"bytes=0-{HEAD - 1}"})
+    with urllib.request.urlopen(rq, timeout=20) as r:
+        return r.read(HEAD)
+
+
+def _q(**kw):
+    return urllib.parse.urlencode({k: v for k, v in kw.items() if v})
+
+
+def mix_source(qs):
+    """-> (the first bytes, the address its pieces come from, where) for a mix; (None, None, why) when there's none."""
+    page = core.mixfeed.check_url((qs.get("u") or [""])[0])
+    title, can, key = (qs.get("t") or [""])[0][:300], (qs.get("can") or [""])[0], (qs.get("k") or [""])[0]
+    if (qs.get("dl") or [""])[0] == "1" and core.users.can("download"):
+        core.mixget.start(page)                   # Download and play: the one download starts here, as with mixstream
+    d = core.mixget.get(page)
+    if d and not d.error and d.ext in ("m4a", "mp4"):
+        with d.cond:                              # the start of the download (a few seconds)
+            t0 = time.time()
+            while not d.done and not d.error and (not d.total or d.have < min(d.total, HEAD)) and time.time() - t0 < WAIT:
+                d.cond.wait(1)
+        if d.have and os.path.exists(d.path):
+            return _read(d.path, min(d.have, HEAD)), "/api/mixstream?" + _q(u=page, t=title, can=can, k=key), "download"
+    lib = core.links.library_mix(page, title)
+    if lib.get("nd_id"):
+        head, url, where = nd_source(lib["nd_id"], can, key)
+        if head:
+            return head, url, where
+    if core.video.test_file():
+        return None, None, "tests: no site"
+    try:
+        return _remote_head(page), "/api/mixstream?" + _q(u=page, t=title, can=can, k=key), "site"
+    except Exception as ex:  # noqa: BLE001
+        return None, None, f"site: {str(ex)[:80]}"
+
+
+def nd_source(sid, can, key):
+    """-> (first bytes, piece address, where) for a library song, only when the browser plays it as it is."""
+    try:
+        r = core.server.get_song_row(core.users.current(), sid)
+    except Exception:  # noqa: BLE001
+        return None, None, "not in your library"
+    if (r["suffix"] or "").lower() not in ("m4a", "mp4", "m4b") or ("m4a" not in can.split(",") and "aac" not in can.split(",")):
+        return None, None, "not an M4A this browser plays as it is"
+    if not os.path.isfile(r["path"]):
+        return None, None, "file missing"
+    return _read(r["path"]), f"/api/ndstream/{sid}?" + _q(can=can, k=key), "library"
+
+
+def serve(h, qs):
+    """/api/mixhls: the playlist, or a redirect to the normal stream when there's nothing to make one from."""
+    nd = (qs.get("nd") or [""])[0]
+    can, key = (qs.get("can") or [""])[0], (qs.get("k") or [""])[0]
+    try:
+        if nd:
+            head, url, where = nd_source(nd, can, key)
+            normal = f"/api/ndstream/{nd}?" + _q(can=can, k=key)
+        else:
+            head, url, where = mix_source(qs)
+            normal = "/api/mixstream?" + _q(u=(qs.get("u") or [""])[0], t=(qs.get("t") or [""])[0], can=can,
+                                             dl=(qs.get("dl") or [""])[0], k=key)
+    except ValueError as ex:
+        return h.send_json({"error": str(ex)}, 400) or True
+    text = playlist(head, url) if head else None
+    if not text:
+        core.log(f"hls: no playlist ({where}), the normal stream instead")
+        h.send_response(302)
+        h.send_header("Location", normal)
+        h.send_header("Cache-Control", "no-store")
+        h.send_header("Content-Length", "0")
+        h.end_headers()
+        return True
+    data = text.encode()
+    h.send_response(200)
+    h.send_header("Content-Type", "application/vnd.apple.mpegurl")
+    h.send_header("Content-Length", str(len(data)))
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers()
+    h.wfile.write(data)
+    core.log(f"hls: playlist from the {where} ({text.count('#EXTINF')} pieces)")
+    return True
+
+
+def init(umculo):
+    global core
+    core = umculo

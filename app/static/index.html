@@ -2878,9 +2878,9 @@ async function offSave(id, name, list, btn) {
   offBusy = {id, done: 0, total: list.length}; let failed = 0;
   if (btn) btn.disabled = true;
   for (const it of list) {
-    const k = qid(it), path = offKey(srcFor(it));
+    const k = qid(it), path = offKey(fileSrc(it));
     try {
-      if (!(await c.match(path))) { const r = await fetch(srcFor(it)); if (!r.ok) throw new Error(r.status); await c.put(path, r); }
+      if (!(await c.match(path))) { const r = await fetch(fileSrc(it)); if (!r.ok) throw new Error(r.status); await c.put(path, r); }
       const cu = it.cover_big || it.cover; if (cu && cu.startsWith("/api/ndcover/")) { const u = new URL(cu, location.href), ck = u.pathname + "?s=" + (u.searchParams.get("s") || "");
         if (!(await cv.match(ck))) { const r = await fetch(cu); if (r.ok) await cv.put(ck, r); } }
       st.songs[k] = {nd_id: it.nd_id, deezer_id: it.deezer_id, title: it.title, artist: it.artist, album: it.album, album_id: it.album_id, cover: it.cover, duration: it.duration, path};
@@ -3063,6 +3063,11 @@ const CAN = (() => {                         // what this browser plays as-is: t
     flac: "audio/flac", opus: 'audio/ogg; codecs="opus"', ogg: 'audio/ogg; codecs="vorbis"', wav: "audio/wav"};
   try { return Object.keys(t).filter(k => a.canPlayType(t[k])).join(","); } catch (e) { return "mp3"; }
 })();
+// (4.6.0) Safari and iPhones get long mixes as HLS (hls.py): YouTube's M4A showed twice as long there (the second half of
+// the seek bar was silence) and didn't start until the whole download was in. Other browsers keep the file as it is.
+const HLS = (() => { try { const ua = navigator.userAgent;
+  return !!document.createElement("audio").canPlayType("application/vnd.apple.mpegurl") && /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|EdgiOS|Edg\/|Android/.test(ua);
+} catch (e) { return false; } })();
 function niceMsg(m) {                          // download errors from the sources, in plain words
   m = String(m || ""); let x;
   if ((x = m.match(/Premieres in ([^.\n]+)/i))) return `Not out yet: it premieres in ${x[1]}. Try again after that`;
@@ -3071,8 +3076,15 @@ function niceMsg(m) {                          // download errors from the sourc
   if (/Private video|Video unavailable|has been removed|HTTP Error 404/i.test(m)) return "It isn't there any more (removed, private or moved)";
   return m.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]{6,}:\s*)?/, "");
 }
-function srcFor(it) {                         // the stream key lets AirPlay, Chromecast and the DJ's songs in a shared room play
+function srcFor(it) {                         // what the player plays: HLS for long mixes on Safari / iPhones (4.6.0)
   const k = it._k || streamKey;
+  if (HLS && isLong(it) && (it.mix_url || it.nd_id) && !(it.nd_id && offStore().songs[qid(it)]))   // (saved offline: the file, from the phone)
+    return it.mix_url ? `/api/mixhls?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}&can=${CAN}${it._dl ? "&dl=1" : ""}${k ? "&k=" + k : ""}`
+                      : `/api/mixhls?nd=${encodeURIComponent(it.nd_id)}&can=${CAN}${k ? "&k=" + k : ""}`;
+  return fileSrc(it);
+}
+function fileSrc(it) {                        // the file itself (offline saving, and every other browser); the stream key lets
+  const k = it._k || streamKey;              // AirPlay, Chromecast and the DJ's songs in a shared room play
   if (it.mix_url) return `/api/mixstream?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}&can=${CAN}${it._dl ? "&dl=1" : ""}${k ? "&k=" + k : ""}`;   // a mix from the internet (your copy, once it's in your library)
   return it.nd_id ? `/api/ndstream/${it.nd_id}?can=${CAN}${k ? "&k=" + k : ""}` : `/api/stream/${it.deezer_id}${k ? "?k=" + k : ""}`;
 }
@@ -3765,7 +3777,7 @@ function stageArt(it) { return it.cover_big || it.cover || ""; }
 async function openStage(mode) {
   const it = pq[pi]; if (!it) return;
   stageMode = mode; const st = $("#stage"); st.hidden = false; closeSheet();
-  if (mode === "visual" && !isIOS) audioGraph();               // real sound bars (iPhones keep the music out of reach of pages)
+  if (mode === "visual" && !isIOS && !HLS) audioGraph();   // (4.6.0: Safari's HLS goes silent through Web Audio; the bars keep the beat instead)               // real sound bars (iPhones keep the music out of reach of pages)
   try { if (window.innerWidth < 900 && st.requestFullscreen && !document.fullscreenElement) await st.requestFullscreen(); } catch (e) {}
   renderStage(); stageWake();
   cancelAnimationFrame(stageRAF); stageRAF = requestAnimationFrame(stageLoop);
