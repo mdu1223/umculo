@@ -133,12 +133,22 @@ def mix_source(qs):
         head, url, where = nd_source(lib["nd_id"], can, key)
         if head:
             return head, url, where
+        if can and _ready(lib["nd_id"], can):
+            # your copy, ready to play (converted for this browser, e.g. an Opus mix on an iPhone): that, not the site
+            return None, f"/api/ndstream/{lib['nd_id']}?" + _q(can=can, k=key), "your library copy"
     if core.video.test_file():
         return None, None, "tests: no site"
     try:
         return _remote_head(page), "/api/mixstream?" + _q(u=page, t=title, can=can, k=key), "site"
     except Exception as ex:  # noqa: BLE001
         return None, None, f"site: {str(ex)[:80]}"
+
+
+def _ready(sid, can):
+    try:
+        return core.server.ready_copy(core.users.current(), sid, can)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def nd_source(sid, can, key):
@@ -149,6 +159,11 @@ def nd_source(sid, can, key):
         return None, None, "not in your library"
     if (r["suffix"] or "").lower() not in ("m4a", "mp4", "m4b") or ("m4a" not in can.split(",") and "aac" not in can.split(",")):
         return None, None, "not an M4A this browser plays as it is"
+    # the pieces are byte ranges of this file: only when /api/ndstream sends it as it is (not converted for the
+    # streaming quality, the internet cap, or a suffix the browser didn't list such as .mp4 / .m4b)
+    fmt, want = core.server.web_params(core.subsonic.CFG["stream_quality"])
+    if core.server.plan(r, fmt, want, set(filter(None, can.lower().split(","))), core.server.network())[0]:
+        return None, None, "your copy is converted when it is sent"
     if not os.path.isfile(r["path"]):
         return None, None, "file missing"
     return _read(r["path"]), f"/api/ndstream/{sid}?" + _q(can=can, k=key), "library"
@@ -169,6 +184,8 @@ def serve(h, qs):
     except ValueError as ex:
         return h.send_json({"error": str(ex)}, 400) or True
     text = playlist(head, url) if head else None
+    if not head and url:                          # a better place than the normal stream (your converted copy)
+        normal = url
     if not text:
         core.log(f"hls: no playlist ({where}), the normal stream instead")
         h.send_response(302)

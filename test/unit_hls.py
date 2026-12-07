@@ -61,8 +61,14 @@ class H:
     def send_json(self, d, code=200): self.status = code; self.wfile.write(str(d).encode())
 
 # 2. a song in the library
-ROW = {"suffix": "m4a", "path": FRAG}
-core.server = types.SimpleNamespace(get_song_row=lambda u, sid: ROW if sid == "abc123" else (_ for _ in ()).throw(LookupError()))
+ROW = {"suffix": "m4a", "path": FRAG, "bitrate": 96}
+import server, subsonic
+server.core = core; core.subsonic = subsonic
+READY = set()
+core.server = types.SimpleNamespace(get_song_row=lambda u, sid: ROW if sid == "abc123" else (_ for _ in ()).throw(LookupError()),
+                                    web_params=server.web_params, plan=server.plan, network=lambda: NET[0],
+                                    ready_copy=lambda u, sid, can: sid in READY)
+NET = ["home"]
 core.users = types.SimpleNamespace(current=lambda: {"id": "u1"}, can=lambda p, u=None: True)
 h = H(); hls.serve(h, {"nd": ["abc123"], "can": ["mp3,m4a,aac,flac"], "k": ["KEY1"]})
 body = h.wfile.getvalue().decode()
@@ -70,6 +76,14 @@ check(h.status == 200 and h.sent.get("Content-Type") == "application/vnd.apple.m
 check("/api/ndstream/abc123?can=mp3%2Cm4a%2Caac%2Cflac&k=KEY1" in body, "its pieces come from your copy, with the stream key")
 h = H(); hls.serve(h, {"nd": ["abc123"], "can": ["mp3,opus"]})
 check(h.status == 302 and h.sent["Location"].startswith("/api/ndstream/abc123"), "a browser that can't play M4A as it is: the normal stream")
+# (nightly 12-07) the pieces are byte ranges of the file: when /api/ndstream would convert it, no playlist
+ROW["suffix"] = "mp4"
+h = H(); hls.serve(h, {"nd": ["abc123"], "can": ["mp3,m4a,aac,flac"]})
+check(h.status == 302, f"an .mp4 the browser didn't list (sent converted): the normal stream, not a playlist ({h.status})")
+ROW["suffix"] = "m4a"; subsonic.CFG["internet_kbps"], ROW["bitrate"], NET[0] = 128, 256, "internet"
+h = H(); hls.serve(h, {"nd": ["abc123"], "can": ["mp3,m4a,aac,flac"]})
+check(h.status == 302, f"over the internet with a cap below the file's bitrate (sent converted): the normal stream ({h.status})")
+NET[0], ROW["bitrate"] = "home", 96
 ROW["suffix"] = "mp3"; ROW["path"] = MP3
 h = H(); hls.serve(h, {"nd": ["abc123"], "can": ["mp3,m4a,aac"]})
 check(h.status == 302, "an MP3 mix: the normal stream")
@@ -106,8 +120,14 @@ with mixget.LOCK:
 links.library_mix = lambda url, title: {"nd_id": "abc123"}
 h = H(); hls.serve(h, {"u": [PAGE], "can": ["mp3,m4a,aac"]})
 check(h.status == 200 and "/api/ndstream/abc123" in h.wfile.getvalue().decode(), "a mix in your library: the playlist from your copy")
-links.library_mix = lambda url, title: {}
 core.video = types.SimpleNamespace(test_file=lambda: "x")
+# (nightly 12-07) your copy can't be a playlist (an Opus mix) but its converted copy is ready: that, not the site
+ROW["suffix"], READY = "opus", {"abc123"}
+h = H(); hls.serve(h, {"u": [PAGE], "can": ["mp3,m4a,aac,flac"], "k": ["K"]})
+check(h.status == 302 and h.sent.get("Location", "").startswith("/api/ndstream/abc123?") and "k=K" in h.sent["Location"],
+      f"an Opus library mix with its converted copy ready: your copy ({h.sent.get('Location')})")
+ROW["suffix"], READY = "m4a", set()
+links.library_mix = lambda url, title: {}
 h = H(); hls.serve(h, {"u": [PAGE], "t": ["A Mix"], "can": ["mp3,m4a"], "dl": ["1"], "k": ["K"]})
 check(h.status == 302 and h.sent["Location"].startswith("/api/mixstream?u=") and "dl=1" in h.sent["Location"] and "k=K" in h.sent["Location"],
       f"nothing to make a playlist from: the normal stream, with everything it was asked with ({h.sent.get('Location')})")
