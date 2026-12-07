@@ -239,7 +239,7 @@ def resolve(handler):
                 return u
             if any(pw == sec for _d, sec in core.security.app_secrets(u)):
                 return u
-        failed_login(name)
+        failed_login(name, "app password")
         return None
     if not USERS:                              # no accounts yet and no password: open, as before
         return OPEN
@@ -299,10 +299,14 @@ def locked_out(name):
     return len(_recent("ip:" + ip)) >= FAIL_PER_IP or len(_recent("name:" + (name or "").lower())) >= FAIL_PER_NAME
 
 
-def failed_login(name):
+def failed_login(name, how="password"):
     ip = getattr(LOCAL, "ip", "") or ""
     if not ip or private_ip(ip):
         return
+    try:
+        core.security.audit("wrong " + how, name)          # (4.6.1) kept for good, with the address
+    except Exception:  # noqa: BLE001
+        pass
     now = time.time()
     with LOCK:
         FAILS.setdefault("ip:" + ip, []).append(now)
@@ -312,8 +316,9 @@ def failed_login(name):
                 FAILS.pop(k, None)
     n = len(_recent("name:" + (name or "").lower()))
     if n in (FAIL_PER_NAME, FAIL_PER_NAME * 4):
+        text = f"Umculo: {n} wrong passwords for '{name}' from {ip} in 15 minutes. Sign-ins from the internet are paused for that name."
         try:
-            core.notify(f"Umculo: {n} wrong passwords for '{name}' from {ip} in 15 minutes. Sign-ins from the internet are paused for that name.")
+            core.security.audit("paused", name, f"{n} wrong in 15 minutes", alert=text)   # ntfy and WhatsApp (4.6.1)
         except Exception:  # noqa: BLE001
             pass
         log(f"too many wrong passwords for {name!r} from {ip}: paused for 15 minutes")
@@ -325,10 +330,12 @@ LOCKED_MSG = "Too many wrong passwords. Try again in 15 minutes."
 def login(username, password, code="", remember=False, device_tok="", ua=""):
     """Password, then (if switched on) the 2-step code and the device's approval. -> (user, session, new device cookie)"""
     if locked_out(username):
+        if core.security.from_internet():
+            core.security.audit("blocked while paused", username)
         raise PermissionError(LOCKED_MSG)
     u = by_name(username)
     if not u or u.get("disabled") or not check_pw(password, u.get("pw", "")):
-        failed_login(username)
+        failed_login(username, "password" if u else "password (no such name)")
         time.sleep(0.6)
         raise PermissionError("Wrong username or password")
     remember_secret(u, password)
@@ -338,6 +345,8 @@ def login(username, password, code="", remember=False, device_tok="", ua=""):
         SESSIONS[hashlib.sha256(tok.encode()).hexdigest()] = {"user": u["id"], "at": time.time(), "dev": did}
     save_sessions()
     log(f"{u['username']} signed in" + (" from the internet" if core.security.from_internet() else ""))
+    if core.security.from_internet():
+        core.security.audit("signed in", u["username"], (core.security.devices(u).get(did) or {}).get("name", ""))
     return u, tok, newtok
 
 

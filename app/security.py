@@ -10,11 +10,17 @@
 import base64
 import hashlib
 import hmac
+import json
+import os
 import secrets
 import struct
+import threading
 import time
 
 core = None
+LOG_LOCK = threading.Lock()
+LOG_MAX = 2_000_000              # bytes; one older file (.1) is kept
+ALERTS = {"t": 0.0, "n": 0}      # at most 6 alerts an hour: an attack shouldn't flood the owner's phone
 SETTINGS = {"devices": "open", "admin_2fa_internet": True}     # devices: open | approved
 REMEMBER_DAYS = 30
 ISSUER = "Umculo"
@@ -29,6 +35,64 @@ class Step(PermissionError):
 
 def U():
     return core.users
+
+
+def log_path():
+    return os.path.join(core.CONFIG["config"], "security.log")
+
+
+def audit(kind, user="", detail="", alert=""):
+    """(4.6.1) A sign-in event, kept for good in config/security.log (one JSON line each; Umculo's own log is gone after
+    every update). `alert`: also tell the owner (ntfy as before, and WhatsApp)."""
+    row = {"t": int(now()), "kind": kind, "user": str(user or "")[:60], "ip": getattr(U().LOCAL, "ip", "") or "",
+           "detail": str(detail or "")[:200]}
+    try:
+        with LOG_LOCK:
+            p = log_path()
+            if os.path.exists(p) and os.path.getsize(p) > LOG_MAX:
+                os.replace(p, p + ".1")
+            with open(p, "a") as fh:
+                fh.write(json.dumps(row) + "\n")
+    except OSError as ex:
+        U().log("security log:", ex)
+    if alert:
+        threading.Thread(target=send_alert, args=(alert,), daemon=True).start()
+
+
+def send_alert(text):
+    with LOG_LOCK:
+        if now() - ALERTS["t"] > 3600:
+            ALERTS.update(t=now(), n=0)
+        ALERTS["n"] += 1
+        if ALERTS["n"] > 6:
+            return
+    try:
+        core.notify(text)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        core.notify_people.send(core.notify_people.owner_id("admin"), text, "problems", "Umculo security")
+    except Exception as ex:  # noqa: BLE001
+        U().log("security alert by WhatsApp failed:", ex)
+
+
+def recent(n=100):
+    """The latest sign-in events, newest first."""
+    rows = []
+    for p in (log_path(), log_path() + ".1"):
+        try:
+            with open(p) as fh:
+                lines = fh.readlines()
+        except OSError:
+            continue
+        for line in reversed(lines):
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+            if len(rows) >= n:
+                return rows
+    return rows
 
 
 def now():
@@ -186,7 +250,7 @@ def sign_in_checks(u, code, remember, tok, ua):
         if not code:
             raise Step("Type the 6-digit code from your authenticator app", need_code=True, cookie=newtok)
         if not check_code(u, code):
-            U().failed_login(u["username"])
+            U().failed_login(u["username"], "2-step code")
             raise Step("That code isn't right", need_code=True, cookie=newtok)
         if remember:
             d["trust_until"] = now() + REMEMBER_DAYS * 86400
@@ -196,11 +260,9 @@ def sign_in_checks(u, code, remember, tok, ua):
         else:
             if not d.get("asked"):
                 d["asked"] = now()
-                try:
-                    core.notify(f"Umculo: {u.get('name') or u['username']} wants to sign in on a new device ({d['name']}). "
-                                f"Approve it in People.")
-                except Exception:  # noqa: BLE001
-                    pass
+                audit("new device waiting", u["username"], d["name"],
+                      alert=f"Umculo: {u.get('name') or u['username']} wants to sign in on a new device ({d['name']}, from "
+                            f"{d.get('ip') or '?'}). Approve it in People only if it's really them.")
                 U().log(f"{u['username']}: new device waiting for approval ({d['name']}, {d['ip']})")
             save()
             raise Step(f"This device needs the admin's OK first. Ask them to approve \"{d['name']}\" in People, then sign in again.",
@@ -302,10 +364,13 @@ def handle_post(path, b):
             d["approved"] = True
             save()
             U().log(f"approved {p['username']}'s device {d.get('name')}")
+            audit("device approved", p["username"], d.get("name"))
             return {"ok": True}
         if path == "/api/security/remove":
-            devices(p).pop(str(b.get("id")), None)
+            d = devices(p).pop(str(b.get("id")), None)
             save()
+            if d:
+                audit("device removed", p["username"], d.get("name"))
             return {"ok": True}
         if path == "/api/security/apppass":
             return new_app_password(p, b.get("name"))
@@ -320,6 +385,14 @@ def handle_get(path, qs):
         if not me or me.get("open"):
             raise PermissionError("Sign in first")
         return view(me)
+    if path == "/api/security/log":                   # (4.6.1) sign-in activity, newest first (admins)
+        if not U().is_admin(me):
+            raise PermissionError("Only the admin can see this")
+        try:
+            n = max(1, min(500, int((qs.get("n") or ["100"])[0])))
+        except ValueError:
+            n = 100
+        return {"events": recent(n)}
     if path == "/api/security/people":
         if not U().is_admin(me):
             raise PermissionError("Only the admin can see this")

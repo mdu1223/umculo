@@ -101,4 +101,27 @@ c, r = web("/api/me/2fa/off", {"code": "000000"}, A); check(c == 400, "turning o
 web("/api/security/2fa-off", {"user": jid}, A)
 c, r = web("/api/security", {"devices": "open"}, A); check(r["devices"] == "open", "back to any device")
 check(sub("jess", "jesspw1", NET)["status"] == "ok", "open again: normal password from the internet")
+# ---- (4.6.1) sign-in activity is kept for good, and a pause reaches the owner (ntfy, and WhatsApp when set)
+import os as _os, time as _time
+for i in range(9):
+    web("/api/login", {"username": "nobody", "password": f"guess{i}"}, op(), NET)
+web("/api/login", {"username": "nobody", "password": "x"}, op())         # at home: not counted, not logged
+_time.sleep(1.5)
+c, r = web("/api/security/log?n=500", None, A)
+ev = r.get("events") or []
+check(c == 200 and ev, f"the admin sees the sign-in activity ({c}, {len(ev)} events)")
+check(any(e["kind"] == "new device waiting" and e["user"] == "jess" and e["ip"] == "8.8.4.4" for e in ev), "a new device waiting is kept, with its address")
+check(any(e["kind"] == "signed in" and e["user"] == "boss" for e in ev), "a sign-in from the internet is kept")
+check(any(e["kind"] == "device approved" and e["user"] == "jess" for e in ev), "approving a device is kept")
+wrong = [e for e in ev if e["kind"].startswith("wrong") and e["user"] == "nobody"]
+check(len(wrong) == 8, f"wrong passwords from the internet are kept (8 before the pause; at home not): {len(wrong)}")
+check(all(e["ip"] == "8.8.4.4" for e in wrong) and "no such name" in wrong[0]["kind"], "with the address, and 'no such name'")
+check(any(e["kind"] == "paused" and e["user"] == "nobody" for e in ev), "the pause is kept")
+check(any(e["kind"] == "blocked while paused" and e["user"] == "nobody" for e in ev), "a try while paused is kept")
+check([e["t"] for e in ev] == sorted((e["t"] for e in ev), reverse=True), "newest first")
+check(_os.path.isfile(S + "/config/security.log"), "kept in the config folder (it survives updates)")
+_time.sleep(1)
+mock = open(S + "/mock.log").read()
+check("wrong passwords for 'nobody'" in mock, "the pause was sent to the owner")
+check(web("/api/security/log", None, J, NET)[0] in (401, 403), "only the admin sees it")
 print("V23 OK", ok)

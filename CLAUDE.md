@@ -131,6 +131,15 @@ mixes, and brings in music the user owns or has the right to download.
   owner gets a "problems" message when it stops working or is a week from expiring. Admins only.
 - In tests (`UMCULO_TEST_VIDEO` set) it never asks the real YouTube.
 
+## Sign-in security (`security.py`, `users.py`)
+- From the internet: approved devices only (setting), admin 2-step codes, app passwords; 8 wrong passwords for a name in
+  15 min pauses it (`failed_login`, `locked_out`).
+- (4.6.1) `security.audit()` keeps every internet sign-in event in `config/security.log` (JSON lines, 2 MB + one `.1`;
+  Umculo's own log is lost at every update): wrong password / app password / 2-step code (also unknown names), paused,
+  blocked while paused, signed in, new device waiting, device approved / removed. Pauses and new devices alert the owner
+  by ntfy and WhatsApp (`notify_people` "problems"), at most 6 an hour. `GET /api/security/log` (admin); the account
+  page's "Sign-in activity" (`loadSignins`). Tests: `v23_security`, `ui_signins`.
+
 ## Wrong versions (`versions.py`)
 - Compares the library against catalogue previews (`songvideo.same_recording`).
 - A fix (`fix()`) downloads the right recording in the best quality available (`any_quality`); a better copy is
@@ -159,7 +168,7 @@ Screen tests:
   its arguments. They need Playwright with Chromium.
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,
   `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`,
-  `ui_download`, `ui_mixsongs`, `ui_report`, `ui_hls` (all five after `v27_player.py`); `ui_mixes3` on a fresh server (no setup). `ui_mixretry` after `v27_player.py` (nightly PR #7). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
+  `ui_download`, `ui_mixsongs`, `ui_report`, `ui_hls` (all five after `v27_player.py`); `ui_mixes3` and `ui_signins` (args: a new admin's name and password) on a fresh server (no setup). `ui_mixretry` after `v27_player.py` (nightly PR #7). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
 - `ui_v06`–`ui_v23`, `ui_search`, `ui_shots`, `ui_movein` are from 2.x and out of date.
 - Run screen tests one after another, not while `run_api_tests.sh` runs: they share test ports.
 - In a Playwright helper that takes arguments, pass them through (`p.evaluate(f, arg)`); dropping them

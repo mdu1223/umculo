@@ -40,7 +40,7 @@
 - **Wrong versions.** Library care compares each song with the catalogue's recording and lists copies that are a different version (a live take, a cover, a remix, a re-recording), with one tap to get the right one. The right recording is taken in the best quality there is (a better copy is looked for later), a family member's song stays in their folder, and a song that couldn't be got comes back on the list saying why. New downloads are checked the same way before they're kept.
 - **Tidy-up tools.** One folder per artist, duplicates removed, cover art and lyrics added.
 - **Family accounts.** Everyone gets their own library, playlists and history. You choose what each person can do, and they can ask you for songs.
-- **Safe to put online.** 2-step sign-in, app passwords for music apps, "only devices I approve", sign-in lockout, security headers. See [SECURITY.md](SECURITY.md).
+- **Safe to put online.** 2-step sign-in, app passwords for music apps, "only devices I approve", sign-in lockout, security headers. See [SECURITY.md](SECURITY.md). Every sign-in from the internet is kept in a log on the server (failed passwords, pauses, new devices, sign-ins, with the address): the admin sees it on the account page as *Sign-in activity*, and a pause or a new device also comes as a WhatsApp message.
 - **Moving in is easy.** Bring stars, plays and playlists over from Navidrome, Plex or Jellyfin; your music files stay where they are.
 - **Nightly backups** and **phone notifications** through ntfy.
 

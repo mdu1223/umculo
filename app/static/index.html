@@ -900,6 +900,7 @@ body.watch #dock .np-art{cursor:pointer}
 .vid-wait-row{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
 /* 4.5.1: like the song playing in a mix, from the mini player and the "now in this mix" line */
 .mix-like.on{color:var(--accent)}
+.signins summary{cursor:pointer;padding:4px 0}.signins .set-row.warn span:first-child{color:var(--accent)}
 .np-chap-row{display:flex;align-items:center;gap:6px}.np-chap-row .np-chap{flex:1;min-width:0}
 .np-chap-row .mix-like{flex:none}
 </style>
@@ -4636,6 +4637,18 @@ async function loadSecurityPeople() {          // the public address: who and wh
     ${waiting.length ? `<h3 style="margin:12px 0 4px">Waiting for your OK</h3>` + waiting.map(d => `<div class="set-row"><span>${esc(d.who)} · ${esc(d.name)}<br><span class="muted">asked ${ago(d.at)}${d.ip ? " from " + esc(d.ip) : ""}</span></span>
       <span style="display:flex;gap:6px"><button class="btn small" onclick="devAct('approve','${d.uid}','${d.id}')">Approve</button><button class="btn small ghost" onclick="devAct('remove','${d.uid}','${d.id}')">No</button></span></div>`).join("") : ""}</div>`;
   $("#people")?.prepend(el);
+  loadSignins(el);
+}
+async function loadSignins(host) {             // (4.6.1) sign-in activity from the internet, kept by the server
+  let r; try { r = await api("/api/security/log?n=40"); } catch (e) { return; }
+  const ev = r.events || [], bad = e => /^(wrong|paused|blocked)/.test(e.kind);
+  const nBad = ev.filter(e => bad(e) && Date.now() / 1000 - e.t < 7 * 86400).length;
+  const box = document.createElement("details"); box.className = "box signins"; box.id = "signins";
+  box.innerHTML = `<summary><b>Sign-in activity from the internet</b> <span class="muted">${ev.length ? (nBad ? `${plural(nBad, "problem")} in the last 7 days` : "nothing wrong in the last 7 days") : "nothing yet"}</span></summary>`
+    + (ev.length ? ev.map(e => `<div class="set-row${bad(e) ? " warn" : ""}"><span>${esc(e.kind[0].toUpperCase() + e.kind.slice(1))}${e.user ? " · " + esc(e.user) : ""}${e.detail ? " · " + esc(e.detail) : ""}<br>`
+      + `<span class="muted">${ago(e.t)}${e.ip ? " from " + esc(e.ip) : ""}</span></span></div>`).join("")
+      : `<div class="muted" style="padding:6px 0">Failed sign-ins, pauses, new devices and sign-ins from outside your home will show here.</div>`);
+  host.appendChild(box);
 }
 let secPeople = null;
 /* the add-someone wizard */
