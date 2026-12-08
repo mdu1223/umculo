@@ -182,9 +182,11 @@ def view():
 def upload(text):
     keep = check_file_text(text)
     p = cookie_path()
-    with open(os.open(p + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
-        fh.write(keep)
-    os.replace(p + ".tmp", p)
+    with core.COOKIES["lock"]:                         # a running yt-dlp job won't write its older cookies over these
+        with open(os.open(p + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
+            fh.write(keep)
+        os.replace(p + ".tmp", p)
+        core.COOKIES["gen"] += 1
     with LOCK:
         STATE.update(uploaded=time.time(), warned="", ok=False, account="", handle="")
     core.log("youtube sign-in: a new cookies file was saved")
@@ -192,10 +194,12 @@ def upload(text):
 
 
 def remove():
-    try:
-        os.remove(cookie_path())
-    except OSError:
-        pass
+    with core.COOKIES["lock"]:                         # nor put them back after a sign-out
+        try:
+            os.remove(cookie_path())
+        except OSError:
+            pass
+        core.COOKIES["gen"] += 1
     with LOCK:
         STATE.update(ok=False, account="", handle="", message="Not signed in to YouTube", warned="")
     save()
