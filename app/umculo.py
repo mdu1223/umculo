@@ -623,7 +623,43 @@ def _ydl(opts=None):
     if os.path.isfile(cookies):                       # optional: helps when YouTube asks "are you a bot?"
         base["cookiefile"] = cookies
     base.update(opts or {})
-    return YoutubeDL(base)
+    y = YoutubeDL(base)
+    if base.get("cookiefile") == cookies:
+        _guard_cookies(y, cookies)
+    return y
+
+
+COOKIES = {"gen": 0, "lock": threading.Lock()}       # gen: bumped by ytsignin when the file is replaced or removed
+
+
+def _guard_cookies(y, path):
+    """yt-dlp writes its cookies back to the file when it closes, by emptying the file and writing it again. With
+    several jobs at once, another job could read it half-written ("does not look like a Netscape format cookies
+    file") and then save that half back, losing the sign-in; and a job that started before a sign-out or a new
+    upload put the old cookies back. Write it whole (a new file moved into place), one at a time, and only while
+    it's still the file this job started with."""
+    try:
+        jar = y.cookiejar                              # loads the file now
+    except Exception:  # noqa: BLE001
+        return
+    gen, save = COOKIES["gen"], jar.save
+
+    def safe_save(filename=None, *a, **k):
+        with COOKIES["lock"]:
+            if COOKIES["gen"] != gen or not os.path.isfile(path):
+                return
+            tmp = f"{path}.{threading.get_ident()}.tmp"
+            try:
+                os.close(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+                save(tmp, *a, **k)
+                os.replace(tmp, path)
+            except Exception as ex:  # noqa: BLE001
+                log("youtube cookies not saved:", ex)
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+    jar.save = safe_save
 
 
 def _best_audio(info):

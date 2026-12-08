@@ -28,6 +28,7 @@ if python3 test/unit_song_cover.py >/dev/null 2>&1; then echo "PASS song-cover";
 if timeout 200 python3 test/unit_hls.py >/dev/null 2>&1; then echo "PASS hls"; else echo "FAIL hls"; timeout 200 python3 test/unit_hls.py | tail -8; FAIL=1; fi
 if python3 test/unit_like_mix_song.py >/dev/null 2>&1; then echo "PASS like-mix-song"; else echo "FAIL like-mix-song"; python3 test/unit_like_mix_song.py | tail -8; FAIL=1; fi
 if python3 test/unit_ytsignin.py >/dev/null 2>&1; then echo "PASS ytsignin"; else echo "FAIL ytsignin"; python3 test/unit_ytsignin.py | tail -8; FAIL=1; fi
+if python3 test/unit_ydl_cookies.py >/dev/null 2>&1; then echo "PASS ydl-cookies"; else echo "FAIL ydl-cookies"; python3 test/unit_ydl_cookies.py 2>&1 | grep -av WARNING | tail -8; FAIL=1; fi
 if python3 test/unit_speakers_down.py >/dev/null 2>&1; then echo "PASS speakers-down"; else echo "FAIL speakers-down"; python3 test/unit_speakers_down.py | tail -8; FAIL=1; fi
 if python3 test/unit_ready_copy.py >/dev/null 2>&1; then echo "PASS ready-copy"; else echo "FAIL ready-copy"; python3 test/unit_ready_copy.py | tail -8; FAIL=1; fi
 if python3 test/unit_mix_library_copy.py >/dev/null 2>&1; then echo "PASS mix-library-copy"; else echo "FAIL mix-library-copy"; python3 test/unit_mix_library_copy.py | tail -8; FAIL=1; fi
