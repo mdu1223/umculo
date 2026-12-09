@@ -1227,6 +1227,7 @@ def file_into_library(src, req):
             n += 1
         dest = f"{base} ({n}).{ext}"
     shutil.move(src, dest)
+    req["placed"] = dest                     # (4.6.2) this job put the file there (not one already on the server)
     try:
         tag_file(dest, t)
     except Exception as e:  # noqa: BLE001
@@ -2457,6 +2458,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def authed(self):
         users.LOCAL.user = None
+        users.LOCAL.play_only = False              # set by a play-only stream key (cast.user_for_key)
         h = self.headers.get("Authorization") or ""
         tok = h[7:].strip() if h.startswith("Bearer ") else \
             urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("token", [""])[0]

@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import struct
 import threading
@@ -57,6 +58,42 @@ def audit(kind, user="", detail="", alert=""):
         U().log("security log:", ex)
     if alert:
         threading.Thread(target=send_alert, args=(alert,), daemon=True).start()
+
+
+def shown(text, n=30):
+    """(4.6.2) Text a stranger typed (a username, a device name), made safe for a message to the owner: letters,
+    digits and a few signs only, at most n characters, so it can't carry a link or a fake instruction."""
+    t = re.sub(r"[^\w .@-]", "", str(text or ""))[:n].replace(".", "\u2024")      # one-dot leader: no clickable address
+    return t.strip() or "?"
+
+
+BLOCKED = {}                     # (name, address) -> when its "blocked while paused" line was last written
+
+
+def blocked(name):
+    """(4.6.2) One "blocked while paused" line per name and address every 15 minutes: endless tries while paused
+    can't push the earlier evidence (the wrong passwords, the pause) out of the log."""
+    k = ((name or "").lower()[:60], getattr(U().LOCAL, "ip", "") or "")
+    with LOG_LOCK:
+        if now() - BLOCKED.get(k, 0) < 900:
+            return
+        BLOCKED[k] = now()
+        if len(BLOCKED) > 2000:
+            for old in sorted(BLOCKED, key=BLOCKED.get)[:1000]:
+                BLOCKED.pop(old, None)
+    audit("blocked while paused", name)
+
+
+def problems(days=7):
+    """(4.6.2) How many problems (wrong…, paused, blocked…) the log holds for the last `days` days: counted over the
+    whole log, not only the rows the page shows."""
+    since, n = now() - days * 86400, 0
+    for row in recent(100000):
+        if row.get("t", 0) < since:
+            break
+        if re.match(r"(wrong|paused|blocked)", row.get("kind", "")):
+            n += 1
+    return n
 
 
 def send_alert(text):
@@ -261,7 +298,7 @@ def sign_in_checks(u, code, remember, tok, ua):
             if not d.get("asked"):
                 d["asked"] = now()
                 audit("new device waiting", u["username"], d["name"],
-                      alert=f"Umculo: {u.get('name') or u['username']} wants to sign in on a new device ({d['name']}, from "
+                      alert=f"Umculo: {u.get('name') or u['username']} wants to sign in on a new device ({shown(d['name'], 40)}, from "
                             f"{d.get('ip') or '?'}). Approve it in People only if it's really them.")
                 U().log(f"{u['username']}: new device waiting for approval ({d['name']}, {d['ip']})")
             save()
@@ -392,7 +429,7 @@ def handle_get(path, qs):
             n = max(1, min(500, int((qs.get("n") or ["100"])[0])))
         except ValueError:
             n = 100
-        return {"events": recent(n)}
+        return {"events": recent(n), "problems_7d": problems(7)}
     if path == "/api/security/people":
         if not U().is_admin(me):
             raise PermissionError("Only the admin can see this")

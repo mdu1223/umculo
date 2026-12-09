@@ -805,6 +805,7 @@ def fetch_mix(f, req=None):
         final = core.file_into_library(path, req)
         core.request_scan()
         f["file"] = final
+        f["made_file"] = req.get("placed") == final    # (4.6.2) this run downloaded it: its owner may delete it
         if e.get("page"):
             core.video.record(final, e["page"], bool(f.get("video")))
         f["local"] = final                           # from here on it's the library's copy: never deleted
@@ -1074,8 +1075,11 @@ def delete_find(fid):
     stop_find(fid)
     core.mixget.forget((f.get("entry") or {}).get("page"))     # its download too (Download and play)
     gone = 0
+    # (4.6.2) a mix this run downloaded itself is its owner's to delete, though mixes are kept in the shared mixes folder
+    # (a family member in a separate household couldn't delete their own). One already on the server stays protected.
+    mine = f.get("made_file") and (f.get("owner") or "admin") == core.users.me_key()
     for p in files:
-        if p in others or not any(core.within(p, r) for r in roots):
+        if p in others or not (mine or any(core.within(p, r) for r in roots)):
             log(f"song finder run deleted, its mix kept (not yours): {os.path.basename(p)}")
             continue
         for q in (p, core.video.sidecar(p)):
@@ -1112,7 +1116,7 @@ def want_songs(f, songs):
                     continue
                 asked.extend(keys)
                 new.append({"artist": a, "title": title, "duration": 0})
-        new = [t for t in new if not owned(t["artist"], t["title"])]
+        new = [t for t in new if not owned(t["artist"], t["title"], f.get("owner"))]
         if not new:
             return
         with GET_LOCK:
@@ -1504,7 +1508,7 @@ def run_find(f, started=False):
             tracks = tidy(tracks, f.get("duration") or 0)
         fset(f, message="Checking your library")
         for t in tracks:
-            t["owned"] = owned(t["artist"], t["title"])
+            t["owned"] = owned(t["artist"], t["title"], f.get("owner"))
         if f.get("local"):
             path = ""                                # never delete the library's copy
         how = ("audio recognition" if heard else "") + (" and " if heard and listed else "") + ("the published tracklist" if listed else "")
@@ -1662,12 +1666,34 @@ def tidy(tracks, duration=0):
     return out
 
 
-def owned(artist, title):
+def apart(owner):
+    """(4.6.2) The person behind a run, when they have a library of their own (a separate household); else None."""
+    u = core.users.person(owner or "admin")
+    return u if u and core.users.HOUSE.get("mode") == "separate" and not core.users.is_admin(u) else None
+
+
+def sees(u, path):
+    """(4.6.2) A file counts as theirs: in their own folder, or one of yours you share with them (their Shared copy)."""
+    if not u:
+        return True
+    return core.within(path, core.users.folder(u)) or os.path.exists(core.users.shared_copy(u, path))
+
+
+def owned(artist, title, owner=None):
+    """How good your copy of this song is, or "" when you don't have it. For a person with a library of their own,
+    only their music and what's shared with them counts (4.6.2: your songs showed as theirs)."""
+    u = apart(owner)
     hit = core.index_get(artist, title)
-    if hit:
+    if hit and sees(u, hit["path"]):
         return hit["quality"]
     tgt = core.make_target(artist, title)
-    for s in core.nd_search(f"{artist} {title}")[:10]:
+    if u:
+        r = core.users.nd_as(u, "search3", query=f"{artist} {title}", songCount=10, artistCount=0, albumCount=0) or {}
+        rows = [{"artist": x.get("artist", ""), "title": x.get("title", ""), "suffix": x.get("suffix", ""), "bitrate": x.get("bitRate") or 0}
+                for x in ((r.get("searchResult3") or {}).get("song") or [])]
+    else:
+        rows = core.nd_search(f"{artist} {title}")[:10]
+    for s in rows:
         if core.match(f"{s.get('artist', '')} {s.get('title', '')}", tgt)[1]:
             return core.quality(s.get("suffix"), s.get("bitrate"))[1]
     return ""
@@ -1688,7 +1714,9 @@ def refresh_owned(f):
             continue
         a = clean_artist(t.get("artist", ""))
         hit = core.index_get(a, t["title"])
-        q = (hit["quality"] or "yes") if hit else (owned(a, t["title"]) if full else "")
+        if hit and not sees(apart(f.get("owner")), hit["path"]):
+            hit = None
+        q = (hit["quality"] or "yes") if hit else (owned(a, t["title"], f.get("owner")) if full else "")
         if q:
             found.append((t, q))
     with LOCK:                                    # write under the lock: save_finds copies the list under it

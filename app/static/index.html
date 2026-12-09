@@ -2351,15 +2351,18 @@ async function mixDelete(id, findId) {
   const m = MIXES[id], nd = $("#mxs-status")?.dataset.nd;
   if (!confirm(`Delete “${m?.title || "this mix"}” (and its video) from your library? This can't be undone. Songs it already got stay.`)) return;
   try {
-    if (findId) await api(`/api/finds/${findId}/delete`, {method: "POST"});
+    if (findId) { await api(`/api/finds/${findId}/delete`, {method: "POST"}); findGone(findId); }
     if (nd) await api("/api/mixlib/delete", {method: "POST", body: JSON.stringify({nd_id: nd})}).catch(e => { if (!findId) throw e; });
     if (m) m.have = false;
     closeSheet(); toast("Mix deleted"); loadMixes(); loadMixFeed();
   } catch (e) { toast(e.message); }
 }
+function findGone(id) {                       // (4.6.2) the player stops asking about a run deleted here (no 404 after)
+  chapCache["f" + id] = {state: "none", tracks: [], _gone: true, _at: Date.now()};
+}
 async function findDelete(id) {                // the song finder list's Delete (the mix it downloaded, and its video)
   if (!confirm("Stop, and delete this mix (and its video) from your library? This can't be undone. Songs it already got stay.")) return;
-  try { const r = await api(`/api/finds/${id}/delete`, {method: "POST"}); closeSheet();
+  try { const r = await api(`/api/finds/${id}/delete`, {method: "POST"}); findGone(id); closeSheet();
         toast(r.deleted ? "Mix deleted" : "Stopped; nothing had been downloaded yet"); loadMixes(); loadMixFeed(); } catch (e) { toast(e.message); }
 }
 function mixOpts(id) {
@@ -3080,7 +3083,9 @@ function niceMsg(m) {                          // download errors from the sourc
 }
 function srcFor(it) {                         // what the player plays: HLS for long mixes on Safari / iPhones (4.6.0)
   const k = it._k || streamKey;
-  if (HLS && isLong(it) && (it.mix_url || it.nd_id) && !(it.nd_id && offStore().songs[qid(it)]))   // (saved offline: the file, from the phone)
+  // (4.6.2) the item's own length only: #player still holds the song before it. A mix from the internet always asks
+  // (the server answers with the normal stream when the file has no index to make a playlist from).
+  if (HLS && (it.mix_url || (it.nd_id && (it.duration || 0) >= LONG)) && !(it.nd_id && offStore().songs[qid(it)]))   // (saved offline: the file, from the phone)
     return it.mix_url ? `/api/mixhls?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}&can=${CAN}${it._dl ? "&dl=1" : ""}${k ? "&k=" + k : ""}`
                       : `/api/mixhls?nd=${encodeURIComponent(it.nd_id)}&can=${CAN}${k ? "&k=" + k : ""}`;
   return fileSrc(it);
@@ -3871,6 +3876,7 @@ function chapFor(it) {
   return chapCache[chapKey(it)];
 }
 async function loadChap(it) {
+  if (chapCache[chapKey(it)]?._gone) return;   // (4.6.2) deleted on this page: a poll already on its way doesn't ask
   let r = await api(it._find ? `/api/chapters/find/${it._find}` : `/api/chapters/${it.nd_id}`).catch(e => e?.status === 404 ? {gone: true} : null);
   const was = chapCache[chapKey(it)];
   if (r?.gone) { chapCache[chapKey(it)] = {state: "none", tracks: [], _gone: true, _at: Date.now()}; return; }   // deleted: stop asking
@@ -4643,7 +4649,7 @@ async function loadSecurityPeople() {          // the public address: who and wh
 async function loadSignins(host) {             // (4.6.1) sign-in activity from the internet, kept by the server
   let r; try { r = await api("/api/security/log?n=40"); } catch (e) { return; }
   const ev = r.events || [], bad = e => /^(wrong|paused|blocked)/.test(e.kind);
-  const nBad = ev.filter(e => bad(e) && Date.now() / 1000 - e.t < 7 * 86400).length;
+  const nBad = r.problems_7d ?? ev.filter(e => bad(e) && Date.now() / 1000 - e.t < 7 * 86400).length;   // (4.6.2) the server counts the whole log
   const box = document.createElement("details"); box.className = "box signins"; box.id = "signins";
   box.innerHTML = `<summary><b>Sign-in activity from the internet</b> <span class="muted">${ev.length ? (nBad ? `${plural(nBad, "problem")} in the last 7 days` : "nothing wrong in the last 7 days") : "nothing yet"}</span></summary>`
     + (ev.length ? ev.map(e => `<div class="set-row${bad(e) ? " warn" : ""}"><span>${esc(e.kind[0].toUpperCase() + e.kind.slice(1))}${e.user ? " · " + esc(e.user) : ""}${e.detail ? " · " + esc(e.detail) : ""}<br>`

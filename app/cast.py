@@ -40,10 +40,15 @@ def secret():
         return fh.read().strip().encode()
 
 
-def make_key(user_id, ttl=TTL):
+def _sig(uid, exp, play_only):
+    msg = f"{uid}|{exp}|play" if play_only else f"{uid}|{exp}"
+    return ("p" if play_only else "") + hmac.new(secret(), msg.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def make_key(user_id, ttl=TTL, play_only=False):
+    """play_only (4.6.2): a key that plays but never starts a download (a shared room hands it to every guest)."""
     exp = int(time.time() + ttl)
-    sig = hmac.new(secret(), f"{user_id}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
-    return f"{user_id}.{exp}.{sig}"
+    return f"{user_id}.{exp}.{_sig(user_id, exp, play_only)}"
 
 
 def user_for_key(key, path):
@@ -56,9 +61,10 @@ def user_for_key(key, path):
             return None
     except ValueError:
         return None
-    good = hmac.new(secret(), f"{uid}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
-    if not hmac.compare_digest(good, sig):
+    play_only = sig.startswith("p")
+    if not hmac.compare_digest(_sig(uid, exp, play_only), sig):
         return None
+    core.users.LOCAL.play_only = play_only          # (4.6.2) users.can("download") is then no, whoever the key is for
     if uid == "open":                                  # only while there are no accounts at all
         return None if core.users.USERS else core.users.OPEN
     u = core.users.USERS.get(uid)

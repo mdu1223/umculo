@@ -122,6 +122,6 @@ check([e["t"] for e in ev] == sorted((e["t"] for e in ev), reverse=True), "newes
 check(_os.path.isfile(S + "/config/security.log"), "kept in the config folder (it survives updates)")
 _time.sleep(1)
 mock = open(S + "/mock.log").read()
-check("wrong passwords for 'nobody'" in mock, "the pause was sent to the owner")
+check("wrong passwords for the name" in mock and "nobody" in mock, "the pause was sent to the owner")
 check(web("/api/security/log", None, J, NET)[0] in (401, 403), "only the admin sees it")
 print("V23 OK", ok)

@@ -2,7 +2,7 @@
 
 The person who starts the room is the DJ: their player leads (song, position, play/pause) and everyone
 follows. Anyone in the room can add songs, to play next or at the end. Songs from the DJ's library
-play for guests too, with the DJ's stream key (for playing only, while the room is open).
+play for guests too, with the DJ's play-only stream key (it can't start downloads; while the room is open).
 
 POST /api/party                         {queue, i, position, playing}   -> {"code"}   start a room
 GET  /api/party/<code>                  -> the room: queue, i, position (now), playing, members, ver
@@ -71,7 +71,7 @@ def create(b):
         r = {"code": code, "host": uid, "host_name": name, "queue": queue, "i": max(0, int(b.get("i") or 0)),
              "position": float(b.get("position") or 0), "playing": bool(b.get("playing", True)), "at": time.time(),
              "rate": float(b.get("rate") or 1), "ver": 1, "members": {}, "touched": time.time(), "added": [],
-             "key": core.cast.make_key(uid, IDLE)}
+             "key": core.cast.make_key(uid, IDLE, play_only=True)}   # guests play, never download (4.6.2)
         touch(r)
         ROOMS[code] = r
     return view(r)

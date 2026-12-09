@@ -330,6 +330,8 @@ def refresh(user_id, u):
             shelves = build(user_id, u)
             with LOCK:
                 CACHE[user_id].update(shelves=shelves, at=time.time())
+                keep = {k: {"at": v["at"], "shelves": v["shelves"]} for k, v in CACHE.items() if v.get("shelves")}
+            core._save_json("mixfeed_cache.json", keep)     # (4.6.2) shown at once after a restart or an update
         except Exception as ex:  # noqa: BLE001
             core.log("mixes for you failed:", ex)
         finally:
@@ -351,8 +353,15 @@ def have_titles(u):
     root = core.CONFIG["mixes"].rstrip("/") + "/"
     rows = srv.db.q(f"SELECT title FROM song WHERE substr(path, 1, ?) = ? AND {srv.lib_sql(u)}", (len(root), root)) or []
     have = {norm(r["title"]) for r in rows}
-    with core.links.LOCK:
-        have |= {norm(f["title"]) for f in core.links.FINDS.values() if core.users.mine(f)}
+    # (4.6.2) a snapshot, not the song finder's lock: while a mix is being heard the lock can be held for seconds,
+    # and the Mixes page waited on it (34 s once, so "Pick up where you left off" was missing)
+    for _ in range(3):
+        try:
+            finds = list(core.links.FINDS.values())
+            break
+        except RuntimeError:                         # changed while copied: try again
+            finds = []
+    have |= {norm(f.get("title") or "") for f in finds if core.users.mine(f)}
     return have
 
 
@@ -615,3 +624,8 @@ def init(umculo):
     core = umculo
     DETAILS.update(core._load_json("mix_details.json", {}) or {})
     load()
+    # (4.6.2) last feed from before the restart: the page has its rows at once (it took 34 s after an update) and
+    # a fresh one is built in the background as before (its "at" is old, so the first visit asks for one)
+    for k, v in (core._load_json("mixfeed_cache.json", {}) or {}).items():
+        if isinstance(v, dict) and isinstance(v.get("shelves"), list):
+            CACHE[k] = {"at": min(float(v.get("at") or 0), time.time() - FRESH - 1), "shelves": v["shelves"], "building": False}

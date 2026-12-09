@@ -194,6 +194,8 @@ def can(perm, u=None):
     u = u or current()
     if not u:
         return False
+    if perm == "download" and getattr(LOCAL, "play_only", False):
+        return False                           # (4.6.2) a shared room's key plays the DJ's music but never downloads
     if is_admin(u):
         return True
     v = (u.get("perms") or {}).get(perm)
@@ -235,10 +237,14 @@ def resolve(handler):
             return None
         u = by_name(name)
         if u and not u.get("disabled"):
-            if core.security.main_password_allowed() and check_pw(pw, u.get("pw", "")):
+            allowed = core.security.main_password_allowed()
+            if allowed and check_pw(pw, u.get("pw", "")):
                 return u
             if any(pw == sec for _d, sec in core.security.app_secrets(u)):
                 return u
+            if not allowed and check_pw(pw, u.get("pw", "")):                    # (4.6.2) the right password, but from the internet music apps need an app password
+                failed_login(name, "kind of password (a music app needs an app password)")
+                return None
         failed_login(name, "app password")
         return None
     if not USERS:                              # no accounts yet and no password: open, as before
@@ -316,7 +322,8 @@ def failed_login(name, how="password"):
                 FAILS.pop(k, None)
     n = len(_recent("name:" + (name or "").lower()))
     if n in (FAIL_PER_NAME, FAIL_PER_NAME * 4):
-        text = f"Umculo: {n} wrong passwords for '{name}' from {ip} in 15 minutes. Sign-ins from the internet are paused for that name."
+        text = (f"Umculo: {n} wrong passwords for the name \"{core.security.shown(name)}\" from {ip} in 15 minutes. "
+                "Sign-ins from the internet are paused for that name. Details: your account page, Sign-in activity.")
         try:
             core.security.audit("paused", name, f"{n} wrong in 15 minutes", alert=text)   # ntfy and WhatsApp (4.6.1)
         except Exception:  # noqa: BLE001
@@ -331,7 +338,7 @@ def login(username, password, code="", remember=False, device_tok="", ua=""):
     """Password, then (if switched on) the 2-step code and the device's approval. -> (user, session, new device cookie)"""
     if locked_out(username):
         if core.security.from_internet():
-            core.security.audit("blocked while paused", username)
+            core.security.blocked(username)          # (4.6.2) once per name and address every 15 minutes
         raise PermissionError(LOCKED_MSG)
     u = by_name(username)
     if not u or u.get("disabled") or not check_pw(password, u.get("pw", "")):

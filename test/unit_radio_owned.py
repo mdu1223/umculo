@@ -48,7 +48,7 @@ chapters.core = core
 saved = []
 links.save_finds = lambda: saved.append(1)
 searched = []
-links.owned = lambda a, t: (searched.append((a, t)) or ("FLAC" if t == "Superman" else ""))
+links.owned = lambda a, t, owner=None: (searched.append((a, t)) or ("FLAC" if t == "Superman" else ""))
 f = {"id": "m1", "state": "done", "tracks": [
     {"t": 300, "artist": "Dustinho", "title": "Finally (KLUTCH Mix)", "owned": ""},
     {"t": 600, "artist": "Black Coffee", "title": "Superman", "owned": ""},

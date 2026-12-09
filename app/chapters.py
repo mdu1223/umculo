@@ -46,7 +46,7 @@ def find_view(f):
         a, owned = t.get("artist", ""), t.get("owned") or ""
         clean = core.links.clean_artist(a)
         if clean != a:                     # found before 2.9.5: "4..Artist" -> "Artist", and look again
-            a, owned = clean, core.links.owned(clean, t.get("title", "")) or ""
+            a, owned = clean, core.links.owned(clean, t.get("title", ""), f.get("owner")) or ""
         g = got.get(core.song_key(a, t.get("title", ""))) or got.get("t:" + core.links.title_key(t.get("title", ""))) or "" if got else ""
         tracks.append({"t": t.get("t"), "about": t.get("about"), "artist": a, "title": t.get("title", ""), "owned": owned, "getting": g})
     tracks.sort(key=lambda t: (t["t"] is None and t["about"] is None, t["t"] if t["t"] is not None else t["about"] or 0))
@@ -73,7 +73,7 @@ def wanted():
                 continue
             if t.get("owned") and a == t.get("artist"):
                 continue
-            if core.links.owned(a, title):
+            if core.links.owned(a, title, f.get("owner")):
                 continue
             out[k] = {"key": k, "artist": a, "title": title, "mixes": [f["title"]], "finds": [f["id"]], "show": f.get("show", "")}
     return sorted(out.values(), key=lambda x: (-len(x["mixes"]), x["artist"].lower()))

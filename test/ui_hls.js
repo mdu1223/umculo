@@ -28,6 +28,12 @@ const { chromium, devices } = require('playwright');
   if (!/^\/api\/mixhls\?u=https%3A%2F%2Fwww\.youtube\.com.*&dl=1/.test(src.mix)) probs.push('a mix from the site (downloading) is not asked as HLS with dl=1: ' + src.mix);
   if (!src.song.startsWith('/api/stream/123')) probs.push('an internet song should stay a file: ' + src.song);
   if (!src.file.startsWith('/api/ndstream/abc')) probs.push('fileSrc (offline saving) must be the file itself: ' + src.file);
+  // (4.6.2, nightly #10) only the item's own length counts: #player may still hold the long mix before it
+  const prev = await p.evaluate(() => { const pl = $('#player'); Object.defineProperty(pl, 'duration', {configurable: true, get: () => 3600});
+    const r = {noLen: srcFor({nd_id: 'abc', title: 'No length'}), webNoLen: srcFor({mix_url: 'https://hearthis.at/dj/set/', title: 'Set'})};
+    delete pl.duration; return r; });
+  if (!prev.noLen.startsWith('/api/ndstream/abc')) probs.push('a song with no length of its own got HLS from the long mix before it: ' + prev.noLen);
+  if (!prev.webNoLen.startsWith('/api/mixhls?u=')) probs.push('a mix from the internet with no length should still ask for HLS: ' + prev.webNoLen);
   await p.evaluate(() => { const st = offStore(); st.songs[qid({nd_id: 'abc'})] = {nd_id: 'abc', path: '/api/ndstream/abc'}; store.set('umc_off', st); });
   const saved = await p.evaluate(() => srcFor({nd_id: 'abc', title: 'A Mix', duration: 3600}));
   if (!saved.startsWith('/api/ndstream/abc')) probs.push('a mix saved for offline must play from the saved file: ' + saved);

@@ -20,7 +20,7 @@ class Watched(dict):                    # notes every write made without the fin
 
 
 core.index_get = lambda a, t: {"quality": "MP3 320", "path": "/x"} if t == "Got Later" else None
-links.owned = lambda a, t: "FLAC" if t == "Found In Library" else ""
+links.owned = lambda a, t, owner=None: "FLAC" if t == "Found In Library" else ""
 tracks = [Watched(artist="A", title="Got Later", owned=""), Watched(artist="B", title="Found In Library", owned=""),
           Watched(artist="C", title="Still Missing", owned="")]
 f = Watched(id="abcabcabcabc", title="Mix", state="done", tracks=tracks)
