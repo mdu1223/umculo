@@ -121,12 +121,15 @@ def mix_source(qs):
     if (qs.get("dl") or [""])[0] == "1" and core.users.can("download"):
         core.mixget.start(page)                   # Download and play: the one download starts here, as with mixstream
     d = core.mixget.get(page)
-    if d and not d.error and d.ext in ("m4a", "mp4"):
-        with d.cond:                              # the start of the download (a few seconds)
+    if d and not d.error:
+        # the start of the download (a few seconds). Its kind (ext) is only known once the site's link is worked out:
+        # wait for that too, or this would ask the site for the start itself (a second request, refused at times).
+        with d.cond:
             t0 = time.time()
-            while not d.done and not d.error and (not d.total or d.have < min(d.total, HEAD)) and time.time() - t0 < WAIT:
+            while (not d.done and not d.error and time.time() - t0 < WAIT
+                   and (not d.ext or (d.ext in ("m4a", "mp4") and (not d.total or d.have < min(d.total, HEAD))))):
                 d.cond.wait(1)
-        if d.have and os.path.exists(d.path):
+        if d.ext in ("m4a", "mp4") and not d.error and d.have and os.path.exists(d.path):
             return _read(d.path, min(d.have, HEAD)), "/api/mixstream?" + _q(u=page, t=title, can=can, k=key), "download"
     lib = core.links.library_mix(page, title)
     if lib.get("nd_id"):

@@ -101,6 +101,27 @@ h = H(); hls.serve(h, {"u": [PAGE], "can": ["mp3,m4a,aac"]})
 check(h.status == 200 and h.wfile.getvalue().startswith(b"#EXTM3U"), "while the start is still arriving: it waits for it, then the playlist")
 with mixget.LOCK:
     mixget.DL.clear()
+# just started: the site's link is still being worked out (no kind, no file yet). It waits for the download instead of
+# asking the site for the start itself (live 9 Dec: that second request got a 403, and the first sound took 19.6 s)
+d3 = mixget.Download(PAGE)
+with mixget.LOCK:
+    mixget.DL[d3.key] = d3
+asked_site = []
+_remote = hls._remote_head
+hls._remote_head = lambda page: asked_site.append(page) or (_ for _ in ()).throw(RuntimeError("HTTP Error 403: Forbidden"))
+_lib = links.library_mix
+links.library_mix = lambda url, title: {}
+def linked():
+    time.sleep(0.5)
+    d3.path, d3.ctype, d3.ext = T + "/linked.m4a", "audio/mp4", "m4a"
+    open(d3.path, "wb").write(data); d3.bump(total=len(data), have=len(data))
+threading.Thread(target=linked, daemon=True).start()
+h = H(); hls.serve(h, {"u": [PAGE], "can": ["mp3,m4a,aac"]})
+check(h.status == 200 and h.wfile.getvalue().startswith(b"#EXTM3U") and not asked_site,
+      f"a download whose link is still being worked out: it waits for it, the site isn't asked ({h.status}, {asked_site})")
+hls._remote_head, links.library_mix = _remote, _lib
+with mixget.LOCK:
+    mixget.DL.clear()
 
 # 4. not downloading: your library copy; in tests (no site), otherwise the normal stream
 links.library_mix = lambda url, title: {"nd_id": "abc123"}
