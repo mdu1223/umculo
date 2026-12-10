@@ -86,6 +86,10 @@ const { chromium, devices } = require('playwright');
     if (spare[0] && spare[1]) probs.push('an iPhone preloaded the next song in a second player (iOS won\'t let that one play): ' + spare[1]);
     await p.evaluate(() => { window.removeEventListener('ended', __noEnd, true); $('#player').pause(); });
   }
+  // 9. (4.7.3) the bottom bar's heart for a liked song: an orange heart, not an orange disc that hides it
+  const heart = await p.evaluate(() => { const b = $('#mini-like'); b.hidden = false; b.classList.add('on'); b.innerHTML = HEART(true);
+    const c = getComputedStyle(b); const r = {bg: c.backgroundColor, color: c.color}; b.classList.remove('on'); return r; });
+  if (!/rgba\(0, 0, 0, 0\)|transparent/.test(heart.bg) || heart.bg === heart.color) probs.push('a liked song\'s heart in the bottom bar sits on an orange disc: ' + JSON.stringify(heart));
   await p.screenshot({path: `${out}/iphone-fixes.png`});
   console.log(probs.length ? 'UI IPHONE PROBLEMS\n' + probs.join('\n') : 'UI IPHONE OK');
   await b.close();

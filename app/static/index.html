@@ -899,7 +899,7 @@ body.watch #dock .np-art{cursor:pointer}
   transition:background .6s linear;font-variant-numeric:tabular-nums;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
 .vid-wait-row{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
 /* 4.5.1: like the song playing in a mix, from the mini player and the "now in this mix" line */
-.mix-like.on{color:var(--accent)}
+.mix-like.on,.icon.mix-like.on{color:var(--accent);background:none;border-color:transparent}   /* (4.7.3) a liked song's heart: orange, not an orange disc hiding it (.icon.on) */
 .signins summary{cursor:pointer;padding:4px 0}.signins .set-row.warn span:first-child{color:var(--accent)}
 .signins .set-row>span{min-width:0;overflow-wrap:anywhere}   /* a name typed by a stranger can be one long word */
 .np-chap-row{display:flex;align-items:center;gap:6px}.np-chap-row .np-chap{flex:1;min-width:0}

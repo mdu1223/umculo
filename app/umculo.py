@@ -74,7 +74,7 @@ import mixtidy  # noqa: E402
 import likes  # noqa: E402
 
 # --------------------------------------------------------------------------- config
-VERSION = "4.7.2"
+VERSION = "4.7.3"
 E = os.environ.get
 CONFIG = {
     "port": int(E("PORT", "8095")),
