@@ -1029,6 +1029,16 @@ def mix_key(u):
     return m.group(1) if m else re.sub(r"[?#].*", "", u).rstrip("/").lower()
 
 
+def cancel_gets(f):
+    """(4.6.2) Deleting a mix stops the songs it was still getting ("Get the songs too"); songs already got stay. The iPhone
+    test deleted a mix 2 minutes in and its job went on searching for 5 songs."""
+    job = core.JOBS.get((f or {}).get("get_job") or "")
+    if job and not job.get("cancel") and core.job_summary_running(job):
+        job["cancel"] = True
+        core.save_jobs()
+        log(f"song finder: stopped getting the songs of {f.get('title')}")
+
+
 def delete_library_mix(b):
     """Delete a mix from your library (and its video, and its song finder runs). Only files in the mixes folder."""
     if not core.users.can("delete"):
@@ -1048,6 +1058,7 @@ def delete_library_mix(b):
     pages.add((core.video.SRC.get(path) or {}).get("page"))
     for fid in ids:
         stop_find(fid)
+        cancel_gets(FINDS.get(fid))
     for page in pages - {None, ""}:
         core.mixget.forget(page)                     # and its download (Download and play)
     gone = 0
@@ -1073,6 +1084,7 @@ def delete_find(fid):
         others = {p for g in FINDS.values() if g is not f and (g.get("owner") or "admin") != (f.get("owner") or "admin")
                   for p in (g.get("local"), g.get("file")) if p}
     stop_find(fid)
+    cancel_gets(f)
     core.mixget.forget((f.get("entry") or {}).get("page"))     # its download too (Download and play)
     gone = 0
     # (4.6.2) a mix this run downloaded itself is its owner's to delete, though mixes are kept in the shared mixes folder
