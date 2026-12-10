@@ -124,7 +124,7 @@ def owner_id(owner_key):
 
 
 def app_link():
-    return (core.CONFIG.get("public_url") or "").rstrip("/")
+    return (core.CONFIG.get("public_url") or core.users.PUBLIC.get("url") or "").rstrip("/")   # (4.7.0) or the address seen
 
 
 # --------------------------------------------------------------------------- the weekly note
@@ -146,8 +146,39 @@ def weekly_text(user_id):
         lines.append("Most played: " + ", ".join(t["artist"] for t in top) + ".")
     if mixes:
         lines.append("New mixes:\n" + "\n".join(f"• {m['title']} ({m['album']})" for m in mixes))
+    fam = family_mix(u)
+    if fam:
+        lines.append(f"The family's mix of the week: {fam['title']} ({fam['mins']} minutes played"
+                     + (f" by {fam['people']} of you" if fam["people"] > 1 else "") + ")" + (f"\n{fam['link']}" if fam["link"] else ""))
     lines.append("Your Weekly mix is fresh in For You.")
     return "\n".join(lines)
+
+
+def play_link(nd_id, title="", artist="", t=0):
+    """(4.7.0) An address that opens Umculo and plays this song or mix (at t seconds): the page's ?play= link."""
+    base = app_link()
+    if not base:
+        return ""
+    q = {"play": "nd:" + nd_id, "ti": title[:120], "ar": artist[:80]}
+    if t:
+        q["t"] = str(int(t))
+    return base + "/?" + urllib.parse.urlencode(q)
+
+
+def family_mix(u, now=None):
+    """(4.7.0) The library mix the whole family played most this week (minutes), one this person can play; no names."""
+    srv = core.server
+    week = (now or time.time()) - 7 * 86400
+    root = core.CONFIG["mixes"].rstrip("/") + "/"
+    r = srv.db.q(f"""SELECT song.id AS id, song.title AS title, song.artist AS artist, SUM(listen.secs) AS secs,
+                            COUNT(DISTINCT listen.user) AS people
+                     FROM listen JOIN song ON song.id = listen.song
+                     WHERE listen.at > ? AND substr(song.path, 1, ?) = ? AND {srv.lib_sql(u)}
+                     GROUP BY song.id ORDER BY secs DESC LIMIT 1""", (week, len(root), root), one=True)
+    if not r or (r["secs"] or 0) < 600:              # at least ten minutes between everyone, or it isn't news
+        return None
+    return {"id": r["id"], "title": r["title"], "mins": round(r["secs"] / 60), "people": r["people"],
+            "link": play_link(r["id"], r["title"], r["artist"])}
 
 
 def weekly_due(user_id, now=None):

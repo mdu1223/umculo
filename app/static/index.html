@@ -924,6 +924,20 @@ button, nav.tabs, .gchip, .qk, .tile, .mxc, .tplay{-webkit-user-select:none;user
 .trk.rowline .meta>b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 /* "Your music app": the server's address broke mid-word ("…solutions.or / g"); it wraps after a slash or dot instead */
 .set-row b.sel{word-break:normal;overflow-wrap:anywhere;font-size:13.5px}
+/* ---------- 4.7.0: car mode ---------- */
+#car{position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;z-index:9500;background:#07070a;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;
+  padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));text-align:center;gap:14px}
+#car[hidden]{display:none}
+body.car-on{overflow:hidden}
+.car-x{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;background:none;border:0;color:#fff;opacity:.7;width:64px;height:64px}
+.car-t{font-size:clamp(28px,8vw,56px);font-weight:850;line-height:1.1;letter-spacing:-.02em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.car-a{font-size:clamp(18px,4.5vw,30px);opacity:.7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.car-bar{width:100%;max-width:720px;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}.car-bar i{display:block;height:100%;background:var(--accent)}
+.car-btns{display:flex;align-items:center;justify-content:center;gap:clamp(18px,8vw,64px);margin-top:18px}
+.car-btns button{background:none;border:0;color:#fff;width:96px;height:96px;display:grid;place-items:center;border-radius:50%}
+.car-btns button:active{background:rgba(255,255,255,.12)}
+.car-btns .car-pp{width:132px;height:132px;background:var(--accent);color:#fff}
+.car-like{transform:scale(1.8);margin-top:18px}
 </style>
 </head>
 <body>
@@ -2929,13 +2943,18 @@ async function offSave(id, name, list, btn) {
   if (btn && btn.isConnected) { btn.disabled = false; btn.outerHTML = offBtn(id, name, "", btn.classList.contains("small")); }
   toast(failed ? `Saved ${list.length - failed} of ${list.length} to this phone` : `“${name}” is on this phone: it plays without the internet`);
 }
-async function offRemove(id) {
+async function offDrop(id) {                     // off this phone, and its files unless another saved list has them
   const st = offStore(), l = st.lists[id]; if (!l) return;
-  if (!confirm(`Remove “${l.name}” from this phone? It stays in your library.`)) return;
   delete st.lists[id];
   const still = new Set(Object.values(st.lists).flatMap(x => x.ids)), c = await caches.open("umc-offline");
   for (const k of l.ids) if (!still.has(k) && st.songs[k]) { await c.delete(st.songs[k].path); delete st.songs[k]; }
-  store.set("umc_off", st); toast("Removed from this phone"); closeSheet(); if (!$("#view-library").hidden) loadLibrary();
+  store.set("umc_off", st);
+}
+async function offRemove(id) {
+  const l = offStore().lists[id]; if (!l) return;
+  if (!confirm(`Remove “${l.name}” from this phone? It stays in your library.`)) return;
+  await offDrop(id);
+  toast("Removed from this phone"); closeSheet(); if (!$("#view-library").hidden) loadLibrary();
 }
 const offItems = l => l.ids.map(k => offStore().songs[k]).filter(Boolean);
 async function openOffline() {
@@ -3125,7 +3144,7 @@ function srcFor(it) {                         // what the player plays: HLS for 
 function fileSrc(it) {                        // the file itself (offline saving, and every other browser); the stream key lets
   const k = it._k || streamKey;              // AirPlay, Chromecast and the DJ's songs in a shared room play
   if (it.mix_url) return `/api/mixstream?u=${encodeURIComponent(it.mix_url)}&t=${encodeURIComponent(it.title || "")}&can=${CAN}${it._dl ? "&dl=1" : ""}${k ? "&k=" + k : ""}`;   // a mix from the internet (your copy, once it's in your library)
-  return it.nd_id ? `/api/ndstream/${it.nd_id}?can=${CAN}${k ? "&k=" + k : ""}` : `/api/stream/${it.deezer_id}${k ? "?k=" + k : ""}`;
+  return it.nd_id ? `/api/ndstream/${it.nd_id}?can=${CAN}${saver() ? "&max=" + SAVER_KBPS : ""}${k ? "&k=" + k : ""}` : `/api/stream/${it.deezer_id}${k ? "?k=" + k : ""}`;
 }
 /* gapless and crossfade: the next song loads in a second player and takes over the moment this one ends */
 const canFade = (() => { try { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; } catch (e) { return false; } })();
@@ -3150,7 +3169,7 @@ function setLevel(on) { store.set("umc_level", on); for (const el of [$("#player
   toast(on ? "Even volume on: loud songs are turned down to the same level" : "Even volume off"); moreSheet(); }
 function prepNext() {                        // (iPhones only allow one player in the background, so they keep the one)
   const n = pq[pi + 1], sp = $("#player2");
-  if (!canFade || isIOS || !n || repeatMode === "one" || sleepEnd || sp._for === qid(n)) return;
+  if (!canFade || isIOS || saver() || !n || repeatMode === "one" || sleepEnd || sp._for === qid(n)) return;
   sp._for = qid(n); sp._item = n; sp.preload = "auto"; sp.src = srcFor(n); sp.load(); try { sp.volume = 0; } catch (e) {}
 }
 function xfadeOK(p) {
@@ -3504,7 +3523,16 @@ let shuffleOn = store.get("umc_shuffle", false), repeatMode = store.get("umc_rep
 let cooking = false, sleepAt = 0, sleepEnd = false, sleepTimer = null, unshuffled = null, sleepSong = null;
 const LONG = 10 * 60;                         // DJ mixes and episodes: remember where you were, allow faster playback
 const canDL = () => !!(me?.user?.is_admin || me?.user?.perms?.download === "yes");
-const songVid = () => !!store.get("umc_songvid", false);          // per device: not everyone has the data
+const songVid = () => !!store.get("umc_songvid", false) && !saver();   // per device: not everyone has the data
+/* ---------- 4.7.0: data saver, share a moment, mixes on this phone, car mode ---------- */
+const SAVER_KBPS = 160;                            // half of 320; Opus songs keep their ready copies (bitrate + 32 ≤ 160)
+function saver() { return !!store.get("umc_saver", false); }
+function setSaver(on) {
+  store.set("umc_saver", !!on);
+  if (on && videoOn) { videoOn = false; store.set("umc_video", false); try { vidEl.pause(); } catch (e) {} }
+  toast(on ? "Data saver on: songs at 160 kbps, no videos, nothing loaded ahead" : "Data saver off");
+  if (npOpen()) renderPlayer();
+}
 function setSongVid(on) {
   store.set("umc_songvid", !!on);
   for (const k of Object.keys(vidInfo)) if (vidInfo[k] && vidInfo[k].mix === false) delete vidInfo[k];
@@ -3699,14 +3727,84 @@ function moreSheet() {
       <button onclick="openStage('karaoke')">Karaoke: full-screen lyrics</button>
       <button onclick="openStage('visual')">Visualiser</button>
       <button onclick="sleepSheet()">Sleep timer${sleepLeft() ? ` <span class="muted">· ${sleepLeft()}</span>` : ""}</button>
+      <button onclick="shareMoment()">${isLong(it) ? "Share this moment in the mix" : "Share this song"}</button>
+      <button onclick="closeSheet(); carMode()">Car mode</button>
+      ${it.nd_id && isLong(it) ? (offStore().songs[qid(it)] ? `<button onclick="offRemove('mix-${it.nd_id}')">Remove this mix from this phone</button>`
+        : `<button onclick="offSave('mix-${it.nd_id}', ${esc(JSON.stringify(it.title))}, [pq[pi]], this)">Save this mix to this phone</button>`) : ""}
       <button onclick="clearUpcoming()">Clear the songs after this one</button></div>
     <h2>Even volume</h2>${canFade ? `<label style="display:flex;gap:10px;align-items:flex-start;margin:0 4px"><input type="checkbox" style="margin-top:3px;width:18px;height:18px;flex:none;accent-color:var(--accent)" ${levelOn() ? "checked" : ""} onchange="setLevel(this.checked)"> <span>Turn loud songs down to the same level as the rest
       <br><span class="muted" style="font-size:12px">Umculo measures each song once on the server. Music apps like Arpeggi get it too (ReplayGain).</span></span></label>`
       : `<div class="muted" style="margin:0 4px;font-size:12px">iPhones don't let a web page change the volume, so songs play as they are here. Music apps like Arpeggi can even it out: Umculo sends each song's loudness (ReplayGain).</div>`}
     ${canFade ? `<h2>Crossfade</h2><div class="seg">${[0, 3, 6, 10].map(v => `<button class="${xfade === v ? "on" : ""}" onclick="setXfade(${v})">${v ? v + " s" : "Off"}</button>`).join("")}</div>
       <div class="muted" style="margin:6px 4px 0;font-size:12px">Songs of the same album or mix always flow straight on.</div>` : ""}
+    <h2>Data saver</h2><label style="display:flex;gap:10px;align-items:flex-start;margin:0 4px"><input type="checkbox" style="margin-top:3px;width:18px;height:18px;flex:none;accent-color:var(--accent)" ${saver() ? "checked" : ""} onchange="setSaver(this.checked); moreSheet()">
+      <span>On this phone<br><span class="muted" style="font-size:12px">For mobile data: songs at 160 kbps, videos only when you turn them on, nothing loaded ahead.</span></span></label>
     ${isLong(it) ? `<h2>Speed for mixes and episodes</h2><div class="seg">${[0.8, 1, 1.25, 1.5, 2].map(r => `<button class="${sp === r ? "on" : ""}" onclick="setSpeed(${r})">${r}×</button>`).join("")}</div>` : ""}`);
 }
+async function shareMoment() {                    // a link to this song, or this moment in the mix, for WhatsApp
+  const it = pq[pi]; if (!it) return;
+  const t = Math.floor($("#player").currentTime || 0), c = isLong(it) ? chapFor(it) : null;
+  const k = c && c.tracks ? chapAt(c, t) : -1, song = k >= 0 ? c.tracks[k] : null;
+  const q = new URLSearchParams();
+  q.set("play", it.nd_id ? "nd:" + it.nd_id : it.mix_url ? "u:" + it.mix_url : "d:" + it.deezer_id);
+  q.set("ti", it.title || ""); q.set("ar", it.artist || ""); if (it.duration) q.set("du", Math.round(it.duration));
+  if (isLong(it) && t > 5) q.set("t", t);
+  const link = `${(me && me.anywhere) || location.origin}/?${q}`, at = isLong(it) && t > 5 ? ` at ${hms(t)}` : "";
+  let text = song ? `${song.artist} – ${song.title}, in ${it.title}${at}` : `${it.artist} – ${it.title}${at}`;
+  text += `\nOn Umculo: ${link}`;
+  if (it.mix_url) { let h = ""; try { h = new URL(it.mix_url).hostname.replace(/^www\./, ""); } catch (e) {}
+    const yt = /youtube\.com|youtu\.be/.test(it.mix_url);
+    text += `\nOn ${h}: ${yt && t > 5 ? it.mix_url + (it.mix_url.includes("?") ? "&" : "?") + "t=" + t + "s" : it.mix_url}`; }
+  try { if (navigator.share) await navigator.share({title: it.title, text}); else { await navigator.clipboard.writeText(text); toast("Copied: paste it in WhatsApp"); } }
+  catch (e) { if (e && e.name !== "AbortError") { try { await navigator.clipboard.writeText(text); toast("Copied: paste it in WhatsApp"); } catch (e2) {} } }
+}
+function playFromLink() {                         // ?play=nd:<id> | u:<mix page> | d:<catalogue id>, &t= seconds: a shared moment
+  const P = new URLSearchParams(location.search), v = P.get("play"); if (!v) return;
+  history.replaceState(null, "", "/");
+  const [kind, ...rest] = v.split(":"), id = rest.join(":");
+  const it = {title: P.get("ti") || "", artist: P.get("ar") || "", duration: +P.get("du") || 0};
+  if (kind === "nd") Object.assign(it, {nd_id: id, cover: `/api/ndcover/${id}`});
+  else if (kind === "u" && /^https?:\/\//.test(id)) it.mix_url = id;
+  else if (kind === "d" && /^\d+$/.test(id)) it.deezer_id = id;
+  else return;
+  const t = Math.max(0, +P.get("t") || 0);
+  playList([it], 0); if (t) $("#player")._seekTo = t;
+  setTimeout(openPlayer, 300);
+}
+/* car mode: big buttons for the dashboard, the screen kept on */
+let carLock = null;
+async function carMode() {
+  const it = pq[pi]; if (!it) return toast("Play something first");
+  let c = $("#car"); if (!c) { c = Object.assign(document.createElement("div"), {id: "car"}); document.body.appendChild(c); }
+  c.hidden = false; document.body.classList.add("car-on"); carDraw();
+  try { carLock = await navigator.wakeLock?.request("screen"); } catch (e) { carLock = null; }
+  clearInterval(carMode._t); carMode._t = setInterval(carDraw, 1000);
+}
+function carDraw() {
+  const c = $("#car"), it = pq[pi]; if (!c || c.hidden || !it) return;
+  const p = $("#player"), ch = isLong(it) ? chapFor(it) : null, k = ch && ch.tracks ? chapAt(ch, p.currentTime) : -1, song = k >= 0 ? ch.tracks[k] : null;
+  const sig = [pi, qid(it), song ? song.title : "", p.paused].join("|");   // (the same song twice in a queue: pi tells them apart)
+  const bar = `<div class="car-bar"><i style="width:${p.duration ? p.currentTime * 100 / p.duration : 0}%"></i></div>`;
+  if (c._sig === sig) { const b = c.querySelector(".car-bar"); if (b) b.outerHTML = bar; return; }
+  c._sig = sig;
+  c.innerHTML = `<button class="car-x" onclick="carExit()" aria-label="Close car mode">${icon("down", 30)}</button>
+    <div class="car-t">${esc(song ? song.title : it.title)}</div><div class="car-a">${esc(song ? song.artist + " · " + it.title : it.artist)}</div>${bar}
+    <div class="car-btns"><button onclick="${isLong(it) && ch && ch.tracks && ch.tracks.length ? "mixJump(-1)" : "prevTrack()"}; setTimeout(carDraw, 300)" aria-label="Previous">${icon("prev", 54)}</button>
+      <button class="car-pp" onclick="togglePlay(); setTimeout(carDraw, 300)" aria-label="${p.paused ? "Play" : "Pause"}">${(p.paused ? PP_PLAY : PP_PAUSE).replace('width="24" height="24"', 'width="64" height="64"')}</button>
+      <button onclick="${isLong(it) && ch && ch.tracks && ch.tracks.length ? "mixJump(1)" : "nextTrack()"}; setTimeout(carDraw, 300)" aria-label="Next">${icon("next", 54)}</button></div>
+    <div class="car-like">${song ? likeNowBtn() : heart(it)}</div>`;
+}
+function carExit() { const c = $("#car"); if (c) c.hidden = true; document.body.classList.remove("car-on"); clearInterval(carMode._t); try { carLock?.release(); } catch (e) {} carLock = null; }
+document.addEventListener("visibilitychange", async () => { if (!document.hidden && $("#car") && !$("#car").hidden && !carLock) { try { carLock = await navigator.wakeLock?.request("screen"); } catch (e) {} } });
+/* keep the newest mixes in your library on this phone, by themselves (not on data saver) */
+async function keepNewest() {
+  const n = +store.get("umc_keepmixes", 0); if (!n || saver() || offBusy || !navigator.onLine) return;
+  let r; try { r = await api(`/api/mixlib/newest?n=${n}`); } catch (e) { return; }
+  const st = offStore(), want = new Set(r.mixes.map(m => "mix-" + m.nd_id));
+  for (const [id, l] of Object.entries(st.lists)) if (l.auto && !want.has(id)) await offDrop(id);   // older auto-kept mixes make way
+  for (const m of r.mixes) if (!offStore().lists["mix-" + m.nd_id]) { await offSave("mix-" + m.nd_id, m.title, [m]); const s2 = offStore(); if (s2.lists["mix-" + m.nd_id]) { s2.lists["mix-" + m.nd_id].auto = true; store.set("umc_off", s2); } }
+}
+function setKeepMixes(n) { store.set("umc_keepmixes", n); toast(n ? `Your ${n} newest mixes will be kept on this phone` : "Newest mixes not kept on this phone"); keepNewest(); }
 function clearUpcoming() { pq = pq.slice(0, pi + 1); saveQueue(); toast("Cleared what's next"); renderPlayer(); }
 function qPlayNext(i) { const [x] = pq.splice(i, 1); if (i < pi) pi--; pq.splice(pi + 1, 0, x); saveQueue(); renderPlayer(); toast("Playing next"); }
 function qRemove(i) { if (i === pi) return; pq.splice(i, 1); if (i < pi) pi--; saveQueue(); renderPlayer(); }
@@ -4479,7 +4577,7 @@ async function whoami() {
   me = await r.json();
   if (!window.PAGE_V) window.PAGE_V = me.version || "";
   try { localStorage.setItem("umc_me", JSON.stringify(me)); } catch (e) {}
-  getStreamKey(); partyFromLink(); loadSideLib();
+  getStreamKey(); partyFromLink(); loadSideLib(); setTimeout(keepNewest, 20000);
   if (!rc && !$("#q").value.trim()) renderSearchHome();
   const u = me.user || {};
   $("#acct-btn").innerHTML = `<span class="av">${initial(u.name)}</span>`;
@@ -4487,6 +4585,7 @@ async function whoami() {
   if (!u.is_admin) { $(".gear").style.display = "none"; }
   refreshApprovals();
   if (!pq.length) restoreQueue();
+  playFromLink();
   loadLikes();
 }
 function showLogin(setup) {
@@ -4546,6 +4645,10 @@ async function openAccount() {
   }
   const wait = approvals.filter(a => a.state === "waiting");
   if (u.is_admin && wait.length) h += `<h2>Waiting for you <span class="count">${wait.length}</span></h2>` + approvalRows(wait);
+  h += `<h2>This phone</h2><div class="box"><label class="opt" style="margin:0 0 10px"><input type="checkbox" ${saver() ? "checked" : ""} onchange="setSaver(this.checked)"> <span><b>Data saver</b><br>
+    <span class="muted">For mobile data: songs at 160 kbps, videos only when you turn them on, nothing loaded ahead.</span></span></label>
+    <div><b>Keep my newest mixes on this phone</b><div class="muted" style="margin:2px 0 8px">For no signal or load-shedding: saved by themselves (not on data saver); older ones make way.</div>
+    <div class="seg">${[0, 1, 2, 3].map(v => `<button class="${+store.get("umc_keepmixes", 0) === v ? "on" : ""}" onclick="setKeepMixes(${v}); this.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === this))">${v ? v : "Off"}</button>`).join("")}</div></div></div>`;
   h += `<h2>Music videos</h2><div class="box"><label class="opt" style="margin:0"><input type="checkbox" ${songVid() ? "checked" : ""} onchange="setSongVid(this.checked)"> <span><b>Music videos on this device</b><br>
       <span class="muted">Songs with an official video on YouTube show it while they play, in step with your copy. Streaming uses data: about 30 MB a song at 1080p (less at lower quality). Off by default; saved videos play from your server either way.</span></span></label></div>`;
   h += `<h2>Your music app</h2><div class="box"><div class="muted">Sign in to Arpeggi (or any Subsonic app) with:</div>

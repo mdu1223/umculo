@@ -132,6 +132,21 @@ mixes, and brings in music the user owns or has the right to download.
   logged as `no end event`). iPhones never swap to the spare player (`isIOS` in `playAt`/`prepNext`): iOS won't let a
   player that no tap started play; the simulator lets pages set the volume, so `canFade` was true there.
 
+## Phone features (4.7.0)
+- Data saver (`saver()`, `umc_saver`, per device): `fileSrc` adds `&max=160` (the `/api/ndstream` route caps its streaming
+  quality with it), `songVid()` is off, `prepNext` doesn't preload; video only when turned on by hand.
+- Share a moment (`shareMoment`): text with the song playing in the mix (`chapFor`/`chapAt`) and the time, a `?play=` link
+  (`nd:<id>` | `u:<mix page>` | `d:<catalogue id>`, `ti`, `ar`, `du`, `t`) opened by `playFromLink` after `whoami`
+  (iOS waits for a tap to start sound; the app plays at once), plus the YouTube link at that time.
+- Car mode (`carMode`, `#car`, `carDraw` every second, redraws on `pi`): Screen Wake Lock (iOS 16.4+), next/previous jump
+  inside a mix (`mixJump`). Sized with `dvh` (iOS `100vh`/`inset:0` hid its bottom behind Safari's bar).
+- Mixes on this phone: "Save this mix to this phone" in the player's More; `keepNewest` (`umc_keepmixes` 0-3, account
+  page "This phone") saves `/api/mixlib/newest` by itself 20 s after start (not on data saver), older auto-kept mixes go
+  (`offDrop`, the silent half of `offRemove`).
+- Sunday note: `notify.family_mix` (most minutes of a library mix this week across the family, ≥ 10 min, no names) with
+  `play_link`; `app_link()` falls back to the address Umculo saw (`users.PUBLIC`).
+- Tests: `unit_features470`, `ui_features` (after `v27_player.py`).
+
 ## Signing in to YouTube (`ytsignin.py`, 4.5.0)
 - A cookies file from a computer browser signed in to YouTube (a page can't read another site's cookies, and a sign-in
   browser on the server was turned down: it would have to hide automation from Google's sign-in protection).
@@ -181,6 +196,7 @@ Screen tests:
   its arguments. They need Playwright with Chromium.
 - `ui_mixes3` fails about one run in three (also on 4.6.0): its step 7 expects a Stop button within 6 s of
   "Download and play", but the fixture mix often finishes first. Rerun once before looking further.
+- `ui_features` (after `v27_player.py`): data saver, share a moment and its link, car mode, newest mixes on the phone.
 - `ui_iphone` (after `v27_player.py`): findings of the iPhone simulator test (selectable tabs, readable hero line and
   listening card, Home tile covers, the player fitting Safari's visible height, search top result, album titles).
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,

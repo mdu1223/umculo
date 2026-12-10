@@ -347,6 +347,17 @@ def dl_state(m):
     return {"progress": d.view()["progress"], "done": d.done} if d and not d.error and not d.done else None
 
 
+def newest_mixes(u, n=3):
+    """(4.7.0) -> the n newest mixes in this person's library, as the player's items (nd_id, title, artist, …)."""
+    srv = core.server
+    root = core.CONFIG["mixes"].rstrip("/") + "/"
+    rows = srv.db.q(f"""SELECT id, title, artist, album, album_id, duration, created FROM song
+                        WHERE substr(path, 1, ?) = ? AND duration > 600 AND {srv.lib_sql(u)}
+                        ORDER BY created DESC LIMIT ?""", (len(root), root, n)) or []
+    return [{"nd_id": r["id"], "title": r["title"], "artist": r["artist"], "album": r["album"], "album_id": r["album_id"],
+             "duration": r["duration"], "cover": f"/api/ndcover/{r['id']}", "added": r["created"]} for r in rows]
+
+
 def have_titles(u):
     """The mixes in your library and the ones the song finder has, as title keys (a quick look, every time)."""
     srv = core.server
@@ -581,6 +592,12 @@ def handle_get(h, path, qs):
     """Called from do_GET with the handler (two of these stream). -> True when handled."""
     if path == "/api/mixfeed":
         return h.send_json(feed()) or True
+    if path == "/api/mixlib/newest":                # (4.7.0) the newest mixes in your library: kept on a phone by itself
+        try:
+            n = max(1, min(10, int((qs.get("n") or ["3"])[0])))
+        except ValueError:
+            n = 3
+        return h.send_json({"mixes": newest_mixes(core.users.current(), n)}) or True
     if path == "/api/mixsearch":
         try:
             return h.send_json(search((qs.get("q") or [""])[0])) or True

@@ -74,7 +74,7 @@ import mixtidy  # noqa: E402
 import likes  # noqa: E402
 
 # --------------------------------------------------------------------------- config
-VERSION = "4.6.3"
+VERSION = "4.7.0"
 E = os.environ.get
 CONFIG = {
     "port": int(E("PORT", "8095")),
@@ -2590,6 +2590,9 @@ class Handler(BaseHTTPRequestHandler):
                     p = {"id": [sid], "c": ["Umculo web"], "can": qs.get("can", [""]), "prepare": ["1"]}
                     if qs.get("speaker"):                     # speakers and TVs: MP3, which every one of them plays
                         sq = "320"
+                    cap = qs.get("max", [""])[0]              # (4.7.0) data saver on this phone: at most this
+                    if cap.isdigit() and 96 <= int(cap) <= 320 and (sq == "best" or int(cap) < int(sq)):
+                        sq = cap
                     p.update({"format": ["raw"]} if sq == "best" else {"format": ["mp3"], "maxBitRate": [str(sq)]})
                     return server.stream(self, users.current() or users.admin_user() or users.OPEN, p)
                 except server.ApiError as e:

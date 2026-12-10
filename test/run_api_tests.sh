@@ -30,6 +30,7 @@ if timeout 60 python3 test/unit_mixfeed_cache.py >/dev/null 2>&1; then echo "PAS
 if python3 test/unit_iphone_copies.py >/dev/null 2>&1; then echo "PASS iphone-copies"; else echo "FAIL iphone-copies"; python3 test/unit_iphone_copies.py | tail -8; FAIL=1; fi
 if python3 test/unit_delete_gets.py >/dev/null 2>&1; then echo "PASS delete-gets"; else echo "FAIL delete-gets"; python3 test/unit_delete_gets.py | tail -8; FAIL=1; fi
 if python3 test/unit_title_letter.py >/dev/null 2>&1; then echo "PASS title-letter"; else echo "FAIL title-letter"; python3 test/unit_title_letter.py | tail -8; FAIL=1; fi
+if python3 test/unit_features470.py >/dev/null 2>&1; then echo "PASS features470"; else echo "FAIL features470"; python3 test/unit_features470.py | tail -8; FAIL=1; fi
 if python3 test/unit_kept_once.py >/dev/null 2>&1; then echo "PASS kept-once"; else echo "FAIL kept-once"; python3 test/unit_kept_once.py | tail -8; FAIL=1; fi
 if python3 test/unit_clientlog.py >/dev/null 2>&1; then echo "PASS clientlog"; else echo "FAIL clientlog"; python3 test/unit_clientlog.py | tail -8; FAIL=1; fi
 if python3 test/unit_song_cover.py >/dev/null 2>&1; then echo "PASS song-cover"; else echo "FAIL song-cover"; python3 test/unit_song_cover.py | tail -8; FAIL=1; fi
