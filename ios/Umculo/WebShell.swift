@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import WebKit
 
@@ -33,7 +34,26 @@ struct WebShell: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         let parent: WebShell
         weak var web: WKWebView?
-        init(_ p: WebShell) { parent = p }
+        init(_ p: WebShell) {
+            parent = p
+            super.init()
+            // (0.1.1) a call or another app's sound pauses the music; iOS tells an app when that's over and whether to carry on
+            // (yes after a call, not after the headphones came out). A web page never hears it, so Safari stayed paused.
+            NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)),
+                                                   name: AVAudioSession.interruptionNotification, object: nil)
+        }
+
+        @objc func interrupted(_ n: Notification) {
+            guard let info = n.userInfo, let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            let opts = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            guard opts.contains(.shouldResume) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                try? AVAudioSession.sharedInstance().setActive(true)
+                // only a pause the browser made (not one you made): the page's umcResume() knows which
+                self?.web?.evaluateJavaScript("window.umcResume ? umcResume('call ended') : false")
+            }
+        }
 
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
             if (m.body as? [String: Any])?["type"] as? String == "server" { parent.onReset() }
@@ -53,12 +73,24 @@ struct WebShell: UIViewRepresentable {
         }
 
         #if DEBUG
-        // tests only: UMCULO_TEST_JS (simctl launch with SIMCTL_CHILD_UMCULO_TEST_JS) runs in the page once it has loaded
+        // tests only: UMCULO_TEST_JS (simctl launch with SIMCTL_CHILD_UMCULO_TEST_JS) runs in the page once it has loaded;
+        // UMCULO_TEST_CALL=<seconds>: a pretend call then (the page paused as iOS does, then "interruption over, resume")
         private var ranTest = false
         func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
-            guard !ranTest, let js = ProcessInfo.processInfo.environment["UMCULO_TEST_JS"] else { return }
+            guard !ranTest else { return }
             ranTest = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { w.evaluateJavaScript(js) }
+            let env = ProcessInfo.processInfo.environment
+            if let js = env["UMCULO_TEST_JS"] { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { w.evaluateJavaScript(js) } }
+            if let t = env["UMCULO_TEST_CALL"].flatMap(Double.init) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                    w.evaluateJavaScript("document.querySelector('#player').pause()")   // as iOS pauses it for a call
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [
+                            AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
+                            AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue])
+                    }
+                }
+            }
         }
         #endif
 

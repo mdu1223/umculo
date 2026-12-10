@@ -938,6 +938,13 @@ body.car-on{overflow:hidden}
 .car-btns button:active{background:rgba(255,255,255,.12)}
 .car-btns .car-pp{width:132px;height:132px;background:var(--accent);color:#fff}
 .car-like{transform:scale(1.8);margin-top:18px}
+/* ---------- 4.7.2: the iPhone app ---------- */
+/* the full-screen player's sub-pages (More, Sleep, Listen together…) kept their header under the status bar in the app
+   (it gives the page the whole screen; Safari's inset there is 0), so their close button couldn't be tapped */
+@media (max-width:899px){
+  .panel.np-panel .np-sub{position:sticky;top:0;z-index:4;margin:0 -16px 10px;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;background:var(--bg)}
+  .panel:not(.np-panel){max-height:calc(100dvh - env(safe-area-inset-top) - 12px)}
+}
 </style>
 </head>
 <body>
@@ -3458,7 +3465,7 @@ function bindPlayer(it, startAt) {
       else if (Math.abs(d / it.duration - 1) > 0.1) plog("length", `${srcKind(it)} "${it.title}" the player says ${hms(d)}, the mix is ${hms(it.duration)}`);
     }
   };
-  p.onplaying = () => { if (!p._heard) { p._heard = true; const secs = (Date.now() - p._boundAt) / 1000;   // (4.5.6) the first sound
+  p.onplaying = () => { p._byBrowser = false; if (!p._heard) { p._heard = true; const secs = (Date.now() - p._boundAt) / 1000;   // (4.5.6) the first sound
       pnote("first sound", `${srcKind(it)} "${it.title}" after ${secs.toFixed(1)} s`);
       if (secs > 4 && secs < 120 && !document.hidden) plog("slow start", `${srcKind(it)} "${it.title}" first sound after ${secs.toFixed(1)} s, video ${videoOn ? (vidShowing(it) ? "showing" : "on, not showing yet") : "off"}`); }
     errRun = 0; vidSync(); partyPush(); $("#mini-s").textContent = it.artist + (it.q ? " · " + it.q.quality : ""); setPP(false); if (npOpen()) renderPlayer();
@@ -3469,7 +3476,8 @@ function bindPlayer(it, startAt) {
   p.onseeking = () => vidSync(true);
   p.onwaiting = () => { vidSync(); clearTimeout(p._stallT);       // still waiting 8 s later while meant to play: note it
     p._stallT = setTimeout(() => { if (!p.paused && p.readyState < 3 && p._item === it) plog("stall", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, ready ${p.readyState}, network ${p.networkState}`); }, 8000); };
-  p.onpause = () => { if (!p._userPause && !p.ended && !sleepAt && !sleepEnd) plog("paused by the browser", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, video ${vidEl.paused ? "paused" : "playing"}`);
+  p.onpause = () => { p._byBrowser = !p._userPause && !p.ended && !sleepAt && !sleepEnd;   // (4.7.2) the app resumes only these
+    if (p._byBrowser) plog("paused by the browser", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, video ${vidEl.paused ? "paused" : "playing"}`);
     p._userPause = false; vidSync(); partyPush(); setPP(true); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } };
   p.onended = () => { if (p._endedFor === it) return; p._endedFor = it;   // (4.6.3) once per song: the event, or the check below
     if (isLong(it) && it.duration > 0 && p.currentTime < it.duration * 0.9)     // (4.5.6) "finished" far too soon
@@ -3810,6 +3818,12 @@ async function keepNewest() {
   for (const m of r.mixes) if (!offStore().lists["mix-" + m.nd_id]) { await offSave("mix-" + m.nd_id, m.title, [m]); const s2 = offStore(); if (s2.lists["mix-" + m.nd_id]) { s2.lists["mix-" + m.nd_id].auto = true; store.set("umc_off", s2); } }
 }
 function setKeepMixes(n) { store.set("umc_keepmixes", n); toast(n ? `Your ${n} newest mixes will be kept on this phone` : "Newest mixes not kept on this phone"); keepNewest(); }
+// (4.7.2) the iPhone app calls this when iOS says an interruption (a call) is over and the music may carry on. Only a
+// pause the browser made, never one you made; Safari itself is never told, so there it stays paused.
+window.umcResume = why => { const p = $("#player");
+  if (!pq[pi] || !p.src || !p.paused || !p._byBrowser || p.ended) return false;
+  plog("resumed", `${srcKind(pq[pi])} "${pq[pi].title}" at ${Math.round(p.currentTime)} s (${why || "the app"})`);
+  p.play().catch(() => {}); return true; };
 function clearUpcoming() { pq = pq.slice(0, pi + 1); saveQueue(); toast("Cleared what's next"); renderPlayer(); }
 function qPlayNext(i) { const [x] = pq.splice(i, 1); if (i < pi) pi--; pq.splice(pi + 1, 0, x); saveQueue(); renderPlayer(); toast("Playing next"); }
 function qRemove(i) { if (i === pi) return; pq.splice(i, 1); if (i < pi) pi--; saveQueue(); renderPlayer(); }

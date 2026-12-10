@@ -124,6 +124,18 @@ const { chromium, devices } = require('playwright');
   if (!songs) probs.push("the song finder's songs don't show for a mix that was streamed first (the finder started later) "
     + JSON.stringify(await p.evaluate(() => ({find: pq[pi]._find, dl: pq[pi]._dl, inLib: pq[pi]._inLib, cache: Object.keys(chapCache), c: chapCache['f' + pq[pi]._find], view: npView}))));
   await p.evaluate(() => $('#player').pause());
+  // 7. (4.7.2) after a call the iPhone app calls umcResume(): a pause the browser made resumes, one you made doesn't
+  await p.evaluate(s => playList([{nd_id: s.id, title: 'Call Test', artist: 'A', duration: 200}], 0), lib);
+  await p.waitForFunction(() => !$('#player').paused && $('#player').currentTime > 0.2, null, {timeout: 10000}).catch(() => {});
+  const call = await p.evaluate(async () => { const a = $('#player'); a.pause();                 // as iOS pauses it for a call
+    await new Promise(r => setTimeout(r, 300)); const r1 = umcResume('test'); await new Promise(r => setTimeout(r, 800));
+    const playing1 = !a.paused;
+    togglePlayHere(); await new Promise(r => setTimeout(r, 300));                                // you pause it
+    const r2 = umcResume('test'); await new Promise(r => setTimeout(r, 500));
+    return {r1, playing1, r2, playing2: !a.paused}; });
+  if (!call.r1 || !call.playing1) probs.push('after a call the app could not resume a pause the browser made ' + JSON.stringify(call));
+  if (call.r2 || call.playing2) probs.push('the app resumed a pause you made ' + JSON.stringify(call));
+  await p.evaluate(() => $('#player').pause());
   console.log(probs.length ? 'UI FEATURES PROBLEMS\n' + probs.join('\n') : 'UI FEATURES OK');
   await b.close();
 })();

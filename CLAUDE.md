@@ -146,6 +146,9 @@ mixes, and brings in music the user owns or has the right to download.
 - Sunday note: `notify.family_mix` (most minutes of a library mix this week across the family, ≥ 10 min, no names) with
   `play_link`; `app_link()` falls back to the address Umculo saw (`users.PUBLIC`).
 - Tests: `unit_features470`, `ui_features` (after `v27_player.py`).
+- (4.7.2) After a call: iOS tells apps, never web pages, that an interruption is over. The page marks a pause the browser
+  made (`p._byBrowser`, cleared on play) and `window.umcResume()` resumes only that; the iPhone app (0.1.1) calls it on
+  `AVAudioSession.interruptionNotification` .ended with .shouldResume (not after headphones come out). Safari stays paused.
 - (4.7.1) A mix from the site asks again every 30 s while it plays (`ontimeupdate` → `mixKnown`, `it._known`) until it
   knows its song finder run and whether it's downloaded: started as a stream and downloaded with the finder later, it
   showed no songs and said "Streaming from the internet". `mixGet` matches the playing mix by `mixKey` (the video id).
