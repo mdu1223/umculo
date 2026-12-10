@@ -127,6 +127,10 @@ mixes, and brings in music the user owns or has the right to download.
   at `nice 19`, liked and most played first, never while `mixget.busy()`; `prune_cache` keeps them (`IPHONE_KEEP`).
   Converting a song whole took 7-15 s before its first sound (4-9 s whatever the encoder on this CPU).
 - (4.6.2) Deleting a mix cancels its "Get the songs too" job (`links.cancel_gets`); songs already got stay.
+- (4.6.3) Safari can mark a song ended without firing "ended" (a converted MP3 a hair longer than its stated length): it
+  replayed its last moment for ever. `bindPlayer` checks every second (`atEnd`/`endCheck`, once per song via `_endedFor`,
+  logged as `no end event`). iPhones never swap to the spare player (`isIOS` in `playAt`/`prepNext`): iOS won't let a
+  player that no tap started play; the simulator lets pages set the volume, so `canFade` was true there.
 
 ## Signing in to YouTube (`ytsignin.py`, 4.5.0)
 - A cookies file from a computer browser signed in to YouTube (a page can't read another site's cookies, and a sign-in

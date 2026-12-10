@@ -3150,7 +3150,7 @@ function setLevel(on) { store.set("umc_level", on); for (const el of [$("#player
   toast(on ? "Even volume on: loud songs are turned down to the same level" : "Even volume off"); moreSheet(); }
 function prepNext() {                        // (iPhones only allow one player in the background, so they keep the one)
   const n = pq[pi + 1], sp = $("#player2");
-  if (!canFade || !n || repeatMode === "one" || sleepEnd || sp._for === qid(n)) return;
+  if (!canFade || isIOS || !n || repeatMode === "one" || sleepEnd || sp._for === qid(n)) return;
   sp._for = qid(n); sp._item = n; sp.preload = "auto"; sp.src = srcFor(n); sp.load(); try { sp.volume = 0; } catch (e) {}
 }
 function xfadeOK(p) {
@@ -3299,7 +3299,9 @@ function playAt(fade) {
   reportListen();
   it.q = null;
   const saved = store.get(posKey(it), 0), spare = $("#player2");
-  if (canFade && !remoteOn() && spare._for === qid(it) && spare.readyState >= 2 && !(saved > 30 && isLong(it))) {
+  // (4.6.3) not on iPhones: the spare player was never started by a tap, so iOS won't let it play (the next song sat
+  // paused at 0:00; the simulator lets a page set the volume, so canFade was on there)
+  if (canFade && !isIOS && !remoteOn() && spare._for === qid(it) && spare.readyState >= 2 && !(saved > 30 && isLong(it))) {
     p = swapPlayers(fade);                    // already loaded: no gap between songs (and a crossfade, if it's on)
     bindPlayer(it, 0);
     p.playbackRate = p.duration >= LONG ? store.get("umc_speed", 1) : 1;
@@ -3450,9 +3452,18 @@ function bindPlayer(it, startAt) {
     p._stallT = setTimeout(() => { if (!p.paused && p.readyState < 3 && p._item === it) plog("stall", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, ready ${p.readyState}, network ${p.networkState}`); }, 8000); };
   p.onpause = () => { if (!p._userPause && !p.ended && !sleepAt && !sleepEnd) plog("paused by the browser", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, video ${vidEl.paused ? "paused" : "playing"}`);
     p._userPause = false; vidSync(); partyPush(); setPP(true); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } };
-  p.onended = () => { if (isLong(it) && it.duration > 0 && p.currentTime < it.duration * 0.9)     // (4.5.6) "finished" far too soon
+  p.onended = () => { if (p._endedFor === it) return; p._endedFor = it;   // (4.6.3) once per song: the event, or the check below
+    if (isLong(it) && it.duration > 0 && p.currentTime < it.duration * 0.9)     // (4.5.6) "finished" far too soon
       plog("ended early", `${srcKind(it)} "${it.title}" at ${hms(p.currentTime)} of ${hms(it.duration)} (the player's length ${hms(p.duration) || "?"})`);
     if (isLong(it)) { store.set(posKey(it), 0); contSave(it, 0, 0); } advance(true); };
+  // (4.6.3) Safari / iPhones: a converted MP3 whose sound runs a hair past its stated length (547.36 of 547.34 s) is marked
+  // ended but no "ended" event comes, and it replays its last moment for ever (the iPhone test: 50 s and counting, in the
+  // app 30 s). Still at the end a moment later: it's finished.
+  const atEnd = () => p.duration && (p.ended || (!p.paused && p.currentTime >= p.duration - 0.05));   // ended: finished, paused or not
+  const endCheck = () => { if (pq[pi] !== it || p._item !== it || p._endedFor === it || !atEnd()) return;
+    plog("no end event", `${srcKind(it)} "${it.title}" at ${p.currentTime.toFixed(2)} of ${p.duration.toFixed(2)}`); p.onended(); };
+  p._endTimer && clearInterval(p._endTimer); p._endTimer = setInterval(() => { if (p._item !== it) return clearInterval(p._endTimer);
+    if (p._endedFor !== it && atEnd()) setTimeout(endCheck, 900); }, 1000);
   p.onerror = () => { if (!p.src || p.src === location.href) return;
     if (it.mix_url && !it._dl && !it._errAgain && p._item === it) {   // a mix from the site: the site refuses a link now and
       it._errAgain = true; plog("error, trying again", `${srcKind(it)} "${it.title}" code ${p.error?.code || "?"}`);   // then: the same

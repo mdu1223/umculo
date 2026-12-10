@@ -72,6 +72,20 @@ const { chromium, devices } = require('playwright');
     const sel = d.querySelector('.sel'); const r = {lines, wbr: sel.querySelectorAll('wbr').length}; d.remove(); return r; });
   if (misc.lines > 2) probs.push(`an album song title takes ${misc.lines} lines (2 at most)`);
   if (misc.wbr < 3) probs.push('the server address has no break points after its dots and slashes');
+  // 8. (4.6.3) Safari can mark a song ended without an "ended" event (it replayed its last moment for ever): the player
+  // moves on by itself. Held back here (Chromium does send it). And an iPhone keeps one player: no swap to the spare.
+  if (lib) {
+    await p.evaluate(() => { window.__noEnd = e => e.stopPropagation(); window.addEventListener('ended', __noEnd, true); });
+    await p.evaluate(s => playList([{nd_id: s.id, title: 'First', artist: 'A', duration: 200}, {nd_id: s.id, title: 'Second', artist: 'B', duration: 200}], 0), lib);
+    await p.waitForFunction(() => $('#player').readyState >= 1 && $('#player').duration > 3, null, {timeout: 15000}).catch(() => {});
+    await p.evaluate(() => { const a = $('#player'); a.play(); a.currentTime = a.duration - 1; });
+    const moved = await p.waitForFunction(() => pq[pi] && pq[pi].title === 'Second', null, {timeout: 9000}).then(() => true, () => false);
+    if (!moved) probs.push('a song that ended without an "ended" event did not move on to the next: ' + await p.evaluate(() => pq[pi].title + ' at ' + $('#player').currentTime));
+    else if (!(await p.evaluate(() => PLOG_RECENT.some(x => / no end event .*"First"/.test(x))))) probs.push('the missing end event is not noted for a report');
+    const spare = await p.evaluate(() => [isIOS, $('#player2').getAttribute('src') || '']);
+    if (spare[0] && spare[1]) probs.push('an iPhone preloaded the next song in a second player (iOS won\'t let that one play): ' + spare[1]);
+    await p.evaluate(() => { window.removeEventListener('ended', __noEnd, true); $('#player').pause(); });
+  }
   await p.screenshot({path: `${out}/iphone-fixes.png`});
   console.log(probs.length ? 'UI IPHONE PROBLEMS\n' + probs.join('\n') : 'UI IPHONE OK');
   await b.close();
