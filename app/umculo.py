@@ -183,6 +183,9 @@ def make_target(artist, title, version="", duration=0, album="", cover="", deeze
     return {
         "artist": artist.strip(), "title": full_title, "core": core,
         "core_tokens": [t for t in tokens(core) if t not in {"the", "a"}],
+        # (4.6.2) a title ending in one letter ("Thought C", "Side B"): that letter decides which track it is. tokens()
+        # drops single letters, so "Thought B" was taken for "Thought C" (the iPhone test, 10 Dec).
+        "tail": (lambda w: w[-1] if len(w) >= 2 and len(w[-1]) == 1 and w[-1].isalpha() else "")(norm(core).split()),
         "version_tokens": vtok,
         "first_artist": names[0] if names else "",
         "artists": [c for c in (norm(n).replace(" ", "") for n in names) if len(c) >= 3],
@@ -238,6 +241,8 @@ def match(text, t):
     compact = norm(text).replace(" ", "")
     core = t["core_tokens"]
     core_ok = bool(core) and all(_has(tok, words, compact) for tok in core)
+    if core_ok and t.get("tail"):                # "Thought C" isn't "Thought B"
+        core_ok = t["tail"] in norm(text).split()
     if core_ok and t["artists"]:
         core_ok = any(a in compact for a in t["artists"])
     ver = t["version_tokens"]
