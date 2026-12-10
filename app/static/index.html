@@ -914,6 +914,12 @@ button, nav.tabs, .gchip, .qk, .tile, .mxc, .tplay{-webkit-user-select:none;user
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 /* "Your listening": its second line took the muted grey of other cards, unreadable on the purple */
 .wrap-card .t, .wrap-card .s{color:#fff}
+/* the phone player: in Safari (not added to the Home Screen) the visible height is about 180 px less than 100vh, and the
+   controls sat just below the fold. The picture follows the visible height (svh) and a long title keeps to two lines. */
+@media (max-width:899px){
+  .np:not(.lyrmode):not(.wide) .np-art:not(.vid){width:max(150px,min(82vw,360px,46vh,calc(100svh - 470px)))}
+  .np-meta .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+}
 </style>
 </head>
 <body>

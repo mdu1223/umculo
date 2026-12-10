@@ -42,6 +42,21 @@ const { chromium, devices } = require('playwright');
     const img = box.querySelector('.qk .qk-art img'); const r = img ? {src: img.getAttribute('src'), ok: img.complete && img.naturalWidth > 0} : null; box.remove(); return r; });
   if (!tile || !/haspic3/.test(tile.src) || !tile.ok) probs.push('a tile whose first covers have no picture did not show the next one: ' + JSON.stringify(tile));
 
+  // 5. the player in Safari's visible height (390 x 664 with its bars): the controls are on screen, a long title is two lines
+  await p.setViewportSize({width: 390, height: 664});
+  const lib = await p.evaluate(async () => (await api('/api/radio?q=amapiano&new=0')).songs.find(x => x.lib));
+  if (!lib) probs.push('no library song for the player check');
+  else {
+    await p.evaluate(s => playList([{nd_id: s.id, title: 'A Very Long Mix Title That Goes On For Four Lines On A Phone Live From Somewhere Far Away', artist: 'Test', duration: 200}], 0), lib);
+    await p.waitForTimeout(1500); await p.evaluate(() => openPlayer()); await p.waitForTimeout(1500);
+    const pos = await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /^(Pause|Play)$/.test(x.getAttribute('aria-label') || '') && x.offsetParent && x.closest('.np'));
+      const t = document.querySelector('.np-meta .t'); return b ? {bottom: Math.round(b.getBoundingClientRect().bottom), h: innerHeight, lines: Math.round(t.getBoundingClientRect().height / parseFloat(getComputedStyle(t).lineHeight))} : null; });
+    if (!pos) probs.push('no play/pause button in the player');
+    else {
+      if (pos.bottom > pos.h) probs.push(`the player's play/pause is below the visible screen (${pos.bottom} > ${pos.h})`);
+      if (pos.lines > 2) probs.push(`a long title takes ${pos.lines} lines in the player (2 at most)`);
+    }
+  }
   await p.screenshot({path: `${out}/iphone-fixes.png`});
   console.log(probs.length ? 'UI IPHONE PROBLEMS\n' + probs.join('\n') : 'UI IPHONE OK');
   await b.close();
