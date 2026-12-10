@@ -1,5 +1,5 @@
-"""4.6.2 (iPhone test, 10 Dec): an iPhone can't play Opus, and most of the library is Opus, so every song it hadn't played
-before was converted whole before its first sound (7-10 s). Copies are now made ahead, at the lowest priority: liked and
+"""4.6.2 (iPhone test, 10 Dec): an iPhone can't play Opus (most of the library), and FLAC is above the streaming quality,
+so such songs were converted whole before their first sound (7-10 s, a long FLAC 14 s on the real iPhone). Copies are now made ahead, at the lowest priority: liked and
 most played first, songs only (not mixes), never while a mix downloads, and the cache clean-up keeps them.
 Usage: python3 test/unit_iphone_copies.py"""
 import os, sys, tempfile, time, types
@@ -28,9 +28,9 @@ def q(sql, args=(), one=False):
     return [r for r in ROWS if r["duration"] <= args[0]]
 server.db = types.SimpleNamespace(q=q)
 w = server.iphone_wanted()
-check([r["id"] for r, *_ in w] == ["s1", "s2", "s5"], f"Opus songs only, in the order asked (liked, most played): {[r['id'] for r, *_ in w]}")
+check([r["id"] for r, *_ in w] == ["s1", "s2", "s4", "s5"], f"what /api/ndstream converts (Opus, and FLAC above the streaming quality), in the order asked: {[r['id'] for r, *_ in w]}")
 check("ORDER BY liked > 0 DESC, played DESC" in asked[0][0] and asked[0][1] == (server.LONG_LIVE,), "liked first, then most played; songs only (not long mixes)")
-check(all(k == 160 and f == "mp3" for _r, k, f, _p in w), f"as /api/ndstream would send them (MP3, the file's bitrate + 32): {[(k, f) for _r, k, f, _p in w]}")
+check([(k, f) for _r, k, f, _p in w] == [(160, "mp3"), (160, "mp3"), (320, "mp3"), (160, "mp3")], f"as /api/ndstream would send them (MP3: Opus at its bitrate + 32, FLAC at 320): {[(k, f) for _r, k, f, _p in w]}")
 
 made, nice = [], []
 def fake_run(args, timeout=None, preexec_fn=None, **kw):
@@ -46,7 +46,7 @@ pause = server.iphone_round(limit=2)
 check(len(made) == 2 and pause < 600, f"two a round with limit 2 ({len(made)}), then a look again soon")
 check(all(nice), "made at the lowest priority")
 pause = server.iphone_round()
-check(len(made) == 3 and pause == 3600 and server.IPHONE["done"] is False, "the rest next round; then an hour")
+check(len(made) == 4 and pause == 3600 and server.IPHONE["done"] is False, "the rest next round; then an hour")
 server.iphone_round()
 check(server.IPHONE["done"], "all made: nothing to do")
 # the clean-up keeps them, even old and over the size limit; other converted copies still go

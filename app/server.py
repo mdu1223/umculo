@@ -1182,8 +1182,9 @@ def stream(h, u, params, download=False):
 
 
 # --------------------------------------------------------------------------- iPhone copies (4.6.2)
-# iPhones (Safari) don't play Opus, and most of the library is Opus: each song was converted whole before its first
-# sound, 7-10 s on this server (the iPhone test, 10 Dec). Converting is 4-9 s whatever the encoder, so it's done ahead:
+# iPhones (Safari) don't play Opus, and most of the library is Opus; FLAC is above the streaming quality (320). Each such
+# song was converted whole before its first sound: 7-10 s on this server (the iPhone test, 10 Dec), 14 s for a long FLAC
+# on the real iPhone (9 Dec). Converting is 4-9 s whatever the encoder, so it's done ahead:
 # one song at a time, at the lowest priority, favourites and most played first, never while a mix is downloading.
 SAFARI_CAN = {"mp3", "m4a", "aac", "flac", "wav"}
 IPHONE_KEEP = set()             # converted copies made for iPhones: the cache clean-up leaves them
@@ -1199,8 +1200,8 @@ def iphone_wanted():
                    ORDER BY liked > 0 DESC, played DESC, song.mtime DESC""", (LONG_LIVE,)) or []
     out, seen = [], set()
     for r in rows:
-        if (r["suffix"] or "").lower() in SAFARI_CAN:
-            continue
+        # whatever /api/ndstream would convert: Opus (not on iPhones), and FLAC too (above the streaming quality,
+        # 320 by default: a long FLAC took 14 s on the real iPhone, 9 Dec)
         for net in ("home", "internet"):              # the same copy for both, unless the internet cap is lower
             convert, kbps, out_fmt = plan(r, fmt, want, SAFARI_CAN, net)
             if not convert:
