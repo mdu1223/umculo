@@ -146,6 +146,9 @@ mixes, and brings in music the user owns or has the right to download.
 - Sunday note: `notify.family_mix` (most minutes of a library mix this week across the family, ≥ 10 min, no names) with
   `play_link`; `app_link()` falls back to the address Umculo saw (`users.PUBLIC`).
 - Tests: `unit_features470`, `ui_features` (after `v27_player.py`).
+- (4.7.1) A mix from the site asks again every 30 s while it plays (`ontimeupdate` → `mixKnown`, `it._known`) until it
+  knows its song finder run and whether it's downloaded: started as a stream and downloaded with the finder later, it
+  showed no songs and said "Streaming from the internet". `mixGet` matches the playing mix by `mixKey` (the video id).
 
 ## Signing in to YouTube (`ytsignin.py`, 4.5.0)
 - A cookies file from a computer browser signed in to YouTube (a page can't read another site's cookies, and a sign-in

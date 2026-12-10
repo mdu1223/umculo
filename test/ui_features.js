@@ -26,12 +26,12 @@ const { chromium, devices } = require('playwright');
   await p.evaluate(s => { window.__shared = null; navigator.share = d => { window.__shared = d; return Promise.resolve(); };
     playList([{nd_id: s.id, title: 'Sunday Session 12', artist: 'DJ Test', duration: 3600}], 0); }, lib);
   await p.waitForTimeout(1500);
-  await p.evaluate(() => { loadChap = () => {};          // (the real list from the server would replace the sample)
+  await p.evaluate(() => { window.__loadChap = loadChap; loadChap = () => {};   // (the real list from the server would replace the sample)
     Object.defineProperty($('#player'), 'currentTime', {configurable: true, get: () => 125, set: () => {}});
     const it = pq[pi]; chapCache[chapKey(it)] = {state: 'done', tracks: [{t: 0, artist: 'Heard Artist', title: 'Heard Song'}], _at: Date.now()};
     shareMoment(); });                                   // in the same step: nothing can replace the sample in between
   await p.waitForTimeout(300);
-  const sh = await p.evaluate(() => { delete $('#player').currentTime; return window.__shared; });
+  const sh = await p.evaluate(() => { delete $('#player').currentTime; loadChap = window.__loadChap; return window.__shared; });
   if (!sh) probs.push('share: nothing was shared');
   else {
     if (!/Heard Artist – Heard Song, in Sunday Session 12 at 2:05/.test(sh.text)) probs.push('share: the text lacks the song in the mix and the time: ' + sh.text);
@@ -101,6 +101,28 @@ const { chromium, devices } = require('playwright');
   const more = await p.evaluate(() => $('#panel').innerText);
   for (const w of ['Share this moment in the mix', 'Car mode', 'Save this mix to this phone', 'Data saver'])
     if (!more.includes(w)) probs.push(`the player's More lacks "${w}"`);
+  await p.evaluate(() => $('#player').pause());
+  // 6. (4.7.1) a mix streamed from the site, downloaded later some other way (its window, another phone), or a queue restored:
+  // the player asks again and stops saying "Streaming from the internet" / offering Download
+  let state = 'stream';
+  await p.route('**/api/mixget?**', r => r.fulfill({json: state === 'stream' ? {active: false} : {active: true, done: true, have: 9, total: 9, error: '', video_ready: true, progress: 100}}));
+  await p.route('**/api/mixlib?**', r => r.fulfill({json: state === 'stream' ? {nd_id: '', file: false, find: null}
+    : {nd_id: lib.id, file: true, find: {id: 'f0000001', state: 'listening', file: true, title: 'Streamed Mix'}}}));
+  await p.route('**/api/chapters/find/f0000001**', r => r.fulfill({json: {state: 'listening', message: 'Listening', progress: 40, file: true,
+    tracks: [{t: 0, artist: 'Heard Artist', title: 'Heard Song'}, {t: 1800, artist: 'Later Artist', title: 'Later Song'}]}}));
+  await p.route(/\/api\/mix(stream|hls)\?/, r => r.fulfill({status: 302, headers: {Location: '/api/ndstream/' + lib.id + '?can=mp3'}}));
+  await p.evaluate(() => playList([{mix_url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Streamed Mix', artist: 'DJ', duration: 3600}], 0));
+  await p.waitForTimeout(2500);
+  await p.evaluate(() => { openPlayer(); $('#player').play(); }); await p.waitForTimeout(1500);
+  const before = await p.evaluate(() => $('#np') ? $('#np').innerText : '');
+  if (!/Streaming from the internet|Getting it from the internet/.test(before)) probs.push('a streamed mix should say so first: ' + before.slice(0, 200));
+  state = 'downloaded';
+  await p.evaluate(() => { pq[pi]._known = 0; });         // as if 30 s had passed
+  const after = await p.waitForFunction(() => { const t = $('#np') ? $('#np').innerText : ''; return /Downloaded|From your library|In library/.test(t) && !/Streaming from the internet/.test(t); }, null, {timeout: 8000}).then(() => true, () => false);
+  if (!after) probs.push('a streamed mix downloaded later still says "Streaming from the internet": ' + (await p.evaluate(() => $('#np') ? $('#np').innerText : '')).slice(0, 300).replace(/\n/g, ' | '));
+  const songs = await p.waitForFunction(() => /Heard Song/.test($('#np') ? $('#np').innerText : ''), null, {timeout: 8000}).then(() => true, () => false);
+  if (!songs) probs.push("the song finder's songs don't show for a mix that was streamed first (the finder started later) "
+    + JSON.stringify(await p.evaluate(() => ({find: pq[pi]._find, dl: pq[pi]._dl, inLib: pq[pi]._inLib, cache: Object.keys(chapCache), c: chapCache['f' + pq[pi]._find], view: npView}))));
   await p.evaluate(() => $('#player').pause());
   console.log(probs.length ? 'UI FEATURES PROBLEMS\n' + probs.join('\n') : 'UI FEATURES OK');
   await b.close();

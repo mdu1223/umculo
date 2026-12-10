@@ -162,6 +162,9 @@ PAGE4 = "https://www.youtube.com/watch?v=DDDDDDDDDDD"
 BOTS["n"] = 2
 d4 = mixget.start(PAGE4); mixget.wait_done(d4)
 check(d4.done and not d4.error, f"two bot checks, then it worked: {d4.error}")
+for _ in range(400):                                 # its video is fetched in the background and uses the same pretend
+    if d4.video_ready or d4.video_error: break       # bot checks: let it finish, or it takes some of the next step's
+    time.sleep(0.05)
 BOTS["n"] = 5
 d5 = mixget.start("https://www.youtube.com/watch?v=EEEEEEEEEEE"); mixget.wait_done(d5)
 check(d5.error.startswith("The site is busy"), f"refused every time: a plain message: {d5.error!r}")

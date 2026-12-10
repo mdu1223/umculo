@@ -2429,10 +2429,10 @@ async function mixGet(id, btn) {
   store.set("umc_mx_sub", sub); store.set("umc_mx_find", find); store.set("umc_vidsave", video); if (find) store.set("umc_mx_get", get);
   // play straight away; the download and the song finder are set up alongside (looking the page up takes a few seconds)
   let it = pq[pi];
-  if (it?.mix_url === m.url) {                  // playing it already: it carries on without a gap (the download is the same
+  if (it?.mix_url && mixKey(it.mix_url) === mixKey(m.url)) {   // playing it already (4.7.1: the same video, however its address is written): it carries on without a gap (the download is the same
     it._dl = true; vidStop(it);                  // file); the video once it's downloaded
     vidInfo[qid(it)] = {available: false, loading: true, mix: true, stream: true, saved: false, waitSound: true}; }
-  if (it?.mix_url !== m.url) { const x = {...mixItem(m), _dl: true}; playList([x], 0, {id: "mix:" + m.id, name: m.channel || "Mixes"}); it = pq[pi]; }
+  if (!it?.mix_url || mixKey(it.mix_url) !== mixKey(m.url)) { const x = {...mixItem(m), _dl: true}; playList([x], 0, {id: "mix:" + m.id, name: m.channel || "Mixes"}); it = pq[pi]; }
   m.have = true; closeSheet(); openPlayer(); watchDownload(it);
   toast(`Playing now. Downloading${find ? " and finding the songs" : ""}${video ? " (and the video)" : ""}`);
   try {
@@ -3502,6 +3502,11 @@ function bindPlayer(it, startAt) {
     if (npView === "lyrics") syncLyrics(); else { if (videoOn) vidSync(); chapTick(); }
     const r = $("#np-seek"); if (r && !r._drag) { r.value = pc; r.style.setProperty("--pc", pc + "%"); $("#np-cur").textContent = mmss(p.currentTime); $("#np-dur").textContent = "-" + mmss(Math.max(0, (p.duration || 0) - p.currentTime)); }
     lockTick(it); sleepTick(it); likeNowTick(it);
+    // (4.7.1) a mix from the site asks again every 30 s, while it plays, whether it has since been downloaded and whether
+    // the song finder is hearing it. It was asked only when it started: a mix streamed first and downloaded (with the
+    // song finder) a quarter of an hour later showed no songs, kept saying "Streaming from the internet" and offering
+    // Download (10 Dec, Stay True Sounds Vol.57)
+    if (it.mix_url && (!it._find || (!it._dl && !it._inLib)) && Date.now() - (it._known || 0) > 30000) { it._known = Date.now(); mixKnown(it); }
     if ("mediaSession" in navigator && p.duration && navigator.mediaSession.setPositionState) try { navigator.mediaSession.setPositionState({duration: p.duration, playbackRate: p.playbackRate, position: Math.min(p.currentTime, p.duration)}); } catch (e) {} };
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({title: it.title, artist: it.artist, album: it.album || "",
