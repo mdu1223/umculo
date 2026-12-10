@@ -1,0 +1,48 @@
+// v4.6.2: findings from the iPhone test (simulator, iOS 16.2 Safari): tabs and buttons can't be text-selected (a tap on
+// "For You" selected its label and didn't open the page), the mix of the day's "why" line and the "Your listening" card
+// are readable, and a Home tile whose first album has no picture shows the mix's next one.
+// Usage: node test/ui_iphone.js OUT BASE user pass   (after v27_player.py)
+const { chromium, devices } = require('playwright');
+(async () => {
+  const [out, base, user, pass] = process.argv.slice(2);
+  const b = await chromium.launch(); const probs = [];
+  const ctx = await b.newContext({ ...devices['iPhone 13'], colorScheme: 'light', serviceWorkers: 'block' }); const p = await ctx.newPage();   // (no service worker: its covers come from the routes below)
+  p.on('pageerror', e => probs.push('PAGE ERROR ' + e.message));
+  await p.goto(base + '/'); await p.waitForTimeout(1200);
+  if (user && await p.$('#login:not([hidden])')) { await p.fill('#lg-user', user); await p.fill('#lg-pass', pass); await p.click('#login .btn'); await p.waitForTimeout(2000); }
+
+  // 1. tabs, chips and buttons: no text selection, no long-press callout
+  const sel = await p.evaluate(() => ['#tab-foryou', '#tab-mixes', 'button'].map(q => { const e = document.querySelector(q); if (!e) return q + ': missing';
+    const c = getComputedStyle(e); return (c.webkitUserSelect || c.userSelect) + '/' + (c.webkitTouchCallout || 'none'); }));
+  if (sel.some(x => !/^none\//.test(x))) probs.push('tabs or buttons can still be text-selected: ' + sel.join(', '));
+  const inp = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('#q')); return c.webkitUserSelect || c.userSelect; });
+  if (inp === 'none') probs.push('the search box must stay selectable');
+
+  // 2. the "why" line on the mix of the day: white on a dark pill, not orange on the picture
+  const why = await p.evaluate(() => { const d = document.createElement('div'); d.className = 'mx-hero'; d.innerHTML = '<div class="mx-hero-in"><div class="mx-hero-why">From Mix - a long reason for this mix that goes on and on and on</div></div>';
+    document.body.appendChild(d); const c = getComputedStyle(d.querySelector('.mx-hero-why')); const r = {color: c.color, bg: c.backgroundColor, ws: c.whiteSpace}; d.remove(); return r; });
+  if (why.color !== 'rgb(255, 255, 255)' || !/rgba\(0, 0, 0, 0\.[4-9]/.test(why.bg) || why.ws !== 'nowrap') probs.push('the hero why line is not white on a dark pill, one line: ' + JSON.stringify(why));
+
+  // 3. "Your listening": both lines white on the purple card
+  const wrap = await p.evaluate(() => { const d = document.createElement('button'); d.className = 'wrap-card';
+    d.innerHTML = '<div class="meta"><div class="t">Your listening</div><div class="s">Your top songs</div></div>'; document.body.appendChild(d);
+    const r = [getComputedStyle(d.querySelector('.t')).color, getComputedStyle(d.querySelector('.s')).color]; d.remove(); return r; });
+  if (wrap.some(c => c !== 'rgb(255, 255, 255)')) probs.push('the Your listening card has text that is not white: ' + wrap.join(', '));
+
+  // 4. a Home tile whose first cover has no picture tries the mix's next cover
+  await p.route('**/api/ndcover/nopic**', r => r.fulfill({status: 404, body: ''}));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+  await p.route('**/api/ndcover/haspic**', r => r.fulfill({status: 200, contentType: 'image/png', body: png}));
+  const tile = await p.evaluate(async () => {
+    const h = quickPicks([{id: 'fresh', name: 'Fresh in', cover: 'nopic1', covers: ['nopic1', 'nopic2', 'haspic3', 'haspic4']},
+      {id: 'liked', name: 'Liked songs', cover: 'haspic5', covers: ['haspic5']}, {id: 'repeat', name: 'On repeat', cover: 'haspic6', covers: []}],
+      [{id: 'a1', name: 'Album', cover: 'haspic7', artist: 'X'}]);
+    const box = document.createElement('div'); box.innerHTML = h; document.body.prepend(box);
+    await new Promise(r => setTimeout(r, 2500));
+    const img = box.querySelector('.qk .qk-art img'); const r = img ? {src: img.getAttribute('src'), ok: img.complete && img.naturalWidth > 0} : null; box.remove(); return r; });
+  if (!tile || !/haspic3/.test(tile.src) || !tile.ok) probs.push('a tile whose first covers have no picture did not show the next one: ' + JSON.stringify(tile));
+
+  await p.screenshot({path: `${out}/iphone-fixes.png`});
+  console.log(probs.length ? 'UI IPHONE PROBLEMS\n' + probs.join('\n') : 'UI IPHONE OK');
+  await b.close();
+})();

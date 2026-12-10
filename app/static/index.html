@@ -904,6 +904,16 @@ body.watch #dock .np-art{cursor:pointer}
 .signins .set-row>span{min-width:0;overflow-wrap:anywhere}   /* a name typed by a stranger can be one long word */
 .np-chap-row{display:flex;align-items:center;gap:6px}.np-chap-row .np-chap{flex:1;min-width:0}
 .np-chap-row .mix-like{flex:none}
+
+/* ---------- 4.6.2: the iPhone test ---------- */
+/* buttons, tabs and chips act like an app's: a tap or a long press doesn't select their text or open the callout
+   (a tap on "For You" selected its label instead of opening the page) */
+button, nav.tabs, .gchip, .qk, .tile, .mxc, .tplay{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* the mix of the day's "why" line was orange text straight on the picture: a dark pill keeps it readable */
+.mx-hero-why{display:inline-block;max-width:100%;padding:3px 9px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+/* "Your listening": its second line took the muted grey of other cards, unreadable on the purple */
+.wrap-card .t, .wrap-card .s{color:#fff}
 </style>
 </head>
 <body>
@@ -1372,15 +1382,20 @@ function greeting() {
   const h = new Date().getHours(), n = (me?.user?.name || "").split(" ")[0];
   return `${h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"}${n ? ", " + esc(n) : ""}`;
 }
+function nextCover(img) {                     // (4.6.2) a tile whose first album has no picture tries the mix's next one
+  const alt = (img.dataset.alt || "").split(" ").filter(Boolean);
+  if (!alt.length) return img.remove();
+  img.dataset.alt = alt.slice(1).join(" "); img.src = alt[0];
+}
 function quickPicks(sm, back) {                // Spotify's top grid: the things you're most likely to play now
   const cont = store.get("umc_cont", []).slice(0, 2);
   const tiles = [
     ...cont.map((x, i) => ({t: x.it.title, img: x.it.cover_big || x.it.cover, go: `contPlay(${i})`, sub: `${hms(Math.round(x.d - x.t))} left`})),
-    ...sm.slice(0, 3).map(m => ({t: m.name, img: m.cover ? cover(m.cover) : "", go: `playLibPl('${m.id}', false, 0, true)`})),
+    ...sm.slice(0, 3).map(m => ({t: m.name, img: m.cover ? cover(m.cover) : "", alt: (m.covers || []).filter(c => c !== m.cover).map(cover), go: `playLibPl('${m.id}', false, 0, true)`})),
     ...back.slice(0, 6).map(a => ({t: a.name, img: a.cover ? cover(a.cover) : "", go: `openLibAlbum('${a.id}')`, sub: a.artist}))].slice(0, 8);
   if (tiles.length < 4) return "";
   return `<div class="greet">${greeting()}</div><div class="quick">${tiles.map(x => `<button class="qk" onclick="${x.go}">
-      <span class="qk-art">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+      <span class="qk-art">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy" data-alt="${esc((x.alt || []).join(" "))}" onerror="nextCover(this)">` : ""}</span>
       <span class="qk-t"><b>${esc(x.t)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span></button>`).join("")}</div>`;
 }
 async function renderSearchHome() {
