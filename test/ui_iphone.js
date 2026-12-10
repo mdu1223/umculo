@@ -64,6 +64,14 @@ const { chromium, devices } = require('playwright');
     const a = topResult(); sQ = 'Truth'; const b = topResult(); [sQ, sLib, sCat] = keep; return [a, b]; });
   if (!(top[0] && top[0].lib && top[0].kind === 'song')) probs.push('search: your mix with both words typed is not the top result: ' + JSON.stringify(top[0]));
   if (!(top[1] && !top[1].lib)) probs.push('search: one word that only the catalogue song starts with should still be the catalogue: ' + JSON.stringify(top[1]));
+  // 7. an album's long song title keeps to two lines; an address wraps after a dot or slash, not mid-word
+  const misc = await p.evaluate(() => { const d = document.createElement('div'); d.style.width = '390px';
+    d.innerHTML = `<div class="trk rowline"><span class="tno">1</span><div class="meta"><b>Aquatone Deep House / Afro House DJ Set live from Truth Johannesburg South Africa</b><div class="muted">55:15</div></div><span class="q low">M4A 128</span></div>
+      <div class="set-row"><span>Server, anywhere</span><b class="sel">${urlBreaks('https://music.sun-solutions.org')}</b></div>`;
+    document.body.appendChild(d); const b = d.querySelector('.meta>b'); const lines = Math.round(b.getBoundingClientRect().height / parseFloat(getComputedStyle(b).lineHeight));
+    const sel = d.querySelector('.sel'); const r = {lines, wbr: sel.querySelectorAll('wbr').length}; d.remove(); return r; });
+  if (misc.lines > 2) probs.push(`an album song title takes ${misc.lines} lines (2 at most)`);
+  if (misc.wbr < 3) probs.push('the server address has no break points after its dots and slashes');
   await p.screenshot({path: `${out}/iphone-fixes.png`});
   console.log(probs.length ? 'UI IPHONE PROBLEMS\n' + probs.join('\n') : 'UI IPHONE OK');
   await b.close();

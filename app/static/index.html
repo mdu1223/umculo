@@ -920,6 +920,10 @@ button, nav.tabs, .gchip, .qk, .tile, .mxc, .tplay{-webkit-user-select:none;user
   .np:not(.lyrmode):not(.wide) .np-art:not(.vid){width:max(150px,min(82vw,360px,46vh,calc(100svh - 470px)))}
   .np-meta .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 }
+/* the album page on a phone: a long DJ-set title took 4-5 lines beside its quality badge; two lines, the rest in its window */
+.trk.rowline .meta>b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* "Your music app": the server's address broke mid-word ("…solutions.or / g"); it wraps after a slash or dot instead */
+.set-row b.sel{word-break:normal;overflow-wrap:anywhere;font-size:13.5px}
 </style>
 </head>
 <body>
@@ -2384,6 +2388,7 @@ async function mixDelete(id, findId) {
     closeSheet(); toast("Mix deleted"); loadMixes(); loadMixFeed();
   } catch (e) { toast(e.message); }
 }
+const urlBreaks = u => esc(u || "").replace(/([/.:])/g, "$1<wbr>");   // (4.6.2) an address wraps after / . : not mid-word
 function findGone(id) {                       // (4.6.2) the player stops asking about a run deleted here (no 404 after)
   chapCache["f" + id] = {state: "none", tracks: [], _gone: true, _at: Date.now()};
 }
@@ -4534,7 +4539,7 @@ async function openAccount() {
       <span class="muted">Songs with an official video on YouTube show it while they play, in step with your copy. Streaming uses data: about 30 MB a song at 1080p (less at lower quality). Off by default; saved videos play from your server either way.</span></span></label></div>`;
   h += `<h2>Your music app</h2><div class="box"><div class="muted">Sign in to Arpeggi (or any Subsonic app) with:</div>
       ${me.builtin && me.anywhere && me.anywhere !== location.origin
-        ? `<div class="set-row"><span>Server, anywhere</span><b class="sel">${esc(me.anywhere)}</b></div><div class="set-row"><span>Server, at home</span><b class="sel">${esc(location.origin)}</b></div>`
+        ? `<div class="set-row"><span>Server, anywhere</span><b class="sel">${urlBreaks(me.anywhere)}</b></div><div class="set-row"><span>Server, at home</span><b class="sel">${urlBreaks(location.origin)}</b></div>`
         : `<div class="set-row"><span>Server</span><b class="sel">${esc(me.anywhere || me.server || me.navidrome || location.origin)}</b></div>`}
       <div class="set-row"><span>Username</span><b class="sel">${esc(u.is_admin && !me.builtin ? "your Navidrome login" : u.username)}</b></div>
       <div class="set-row"><span>Password</span><b>${u.is_admin && !me.builtin ? "your Navidrome password" : "the same as here"}</b></div></div>
