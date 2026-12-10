@@ -122,6 +122,11 @@ mixes, and brings in music the user owns or has the right to download.
   screen's next / previous (`mixJump`) jump between its songs, with the 15-second skips turned off for that mix.
   Sleep timer "End of this song in the mix" (`sleepSong`) fades out to end exactly where the next song starts.
 - The page checks the server's version (`/api/me` `version`) and reloads itself when nothing is playing.
+- (4.6.2) **Converted copies made ahead** (`server.iphone_copies`, `iphone_wanted`, `iphone_round`): whatever
+  `/api/ndstream` would convert (Opus for Safari, FLAC above the 320 streaming quality) for songs ≤ 10 min, one at a time
+  at `nice 19`, liked and most played first, never while `mixget.busy()`; `prune_cache` keeps them (`IPHONE_KEEP`).
+  Converting a song whole took 7-15 s before its first sound (4-9 s whatever the encoder on this CPU).
+- (4.6.2) Deleting a mix cancels its "Get the songs too" job (`links.cancel_gets`); songs already got stay.
 
 ## Signing in to YouTube (`ytsignin.py`, 4.5.0)
 - A cookies file from a computer browser signed in to YouTube (a page can't read another site's cookies, and a sign-in
@@ -134,6 +139,10 @@ mixes, and brings in music the user owns or has the right to download.
 ## Sign-in security (`security.py`, `users.py`)
 - From the internet: approved devices only (setting), admin 2-step codes, app passwords; 8 wrong passwords for a name in
   15 min pauses it (`failed_login`, `locked_out`).
+- (4.6.2) Shared rooms hand guests a **play-only stream key** (`cast.make_key(..., play_only=True)`, signed with `|play`,
+  marked `p` in the signature); `users.can("download")` is no for a request made with one (`LOCAL.play_only`).
+  Text a stranger typed goes into alerts only through `security.shown()`; "blocked while paused" is written once per
+  name and address every 15 min (`security.blocked`); `/api/security/log` returns `problems_7d` over the whole log.
 - (4.6.1) `security.audit()` keeps every internet sign-in event in `config/security.log` (JSON lines, 2 MB + one `.1`;
   Umculo's own log is lost at every update): wrong password / app password / 2-step code (also unknown names), paused,
   blocked while paused, signed in, new device waiting, device approved / removed. Pauses and new devices alert the owner
@@ -158,7 +167,7 @@ mixes, and brings in music the user owns or has the right to download.
 ## Checks before every commit
     python3 -m compileall -q app
     python3 test/page_check.py              # after editing index.html
-    bash test/run_api_tests.sh              # every suite must print PASS (30 suites)
+    bash test/run_api_tests.sh              # every suite must print PASS (48 suites)
 
 Screen tests:
 - Start a test server with mocks: `TEST_SHAZAM=1 TEST_MIXES=$PWD/test/mixes_fixture.json bash test/v20_env.sh
@@ -166,6 +175,10 @@ Screen tests:
 - Some tests need data set up first: `v27_player.py` for the player, `v26_video.py` for videos.
 - Then run `node test/ui_<name>.js <screenshots-dir> http://localhost:<port> …`; each script's first lines give
   its arguments. They need Playwright with Chromium.
+- `ui_mixes3` fails about one run in three (also on 4.6.0): its step 7 expects a Stop button within 6 s of
+  "Download and play", but the fixture mix often finishes first. Rerun once before looking further.
+- `ui_iphone` (after `v27_player.py`): findings of the iPhone simulator test (selectable tabs, readable hero line and
+  listening card, Home tile covers, the player fitting Safari's visible height, search top result, album titles).
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,
   `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`,
   `ui_download`, `ui_mixsongs`, `ui_report`, `ui_hls` (all five after `v27_player.py`); `ui_mixes3` and `ui_signins` (args: a new admin's name and password) on a fresh server (no setup). `ui_mixretry` after `v27_player.py` (nightly PR #7). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
@@ -175,6 +188,14 @@ Screen tests:
   silently breaks a test.
 - Check the live site only on the owner's own setup and account. Never play, delete or download there
   without saying so, and pause anything started for a test.
+
+## Testing on a real iPhone browser (home server)
+- iPhone 14 simulator (iOS 16.2 Safari) on the test Mac; kit in `~/server/safari-test/iphone.py` (WebDriver, screenshots,
+  the owner's account through `keyproxy.py` and the access key, never a password).
+- Its limits: the first sound after Safari starts takes 40-60 s (the Mac has no sound device); WebDriver's tab closes when
+  Safari leaves the front, so background play and the lock screen need the real phone; taps on elements inside
+  sideways-scrolling rows miss (use a scripted click there); its storage is thrown away after each session.
+- On iOS `100vh` is the height without Safari's bars: size phone layouts with `svh`.
 
 ## Rules
 - Only music the user owns or has rights to; sources must be free and legal. No piracy networks.
