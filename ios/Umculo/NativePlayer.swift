@@ -27,7 +27,9 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
     // iOS 16: the now-playing session publishes the player's own state (playing / paused, time) to the lock screen;
     // iOS otherwise infers it from the sound output, and kept saying "paused" (simulator)
     private lazy var session: MPNowPlayingSession = {
-        let s = MPNowPlayingSession(players: [player]); s.automaticallyPublishesNowPlayingInfo = true; return s }()
+        // published by us, not automatically: automatic publishing ignored our song details (an empty lock screen on the
+        // phone, 10 Dec) and greyed out next/previous
+        let s = MPNowPlayingSession(players: [player]); s.automaticallyPublishesNowPlayingInfo = false; return s }()
 
     override init() {
         super.init()
@@ -173,16 +175,18 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
         let art = b["art"] as? String ?? ""
         guard art != artURL, let base = web?.url, let url = URL(string: art, relativeTo: base)?.absoluteURL, !art.isEmpty else { return }
         artURL = art
-        var rq = URLRequest(url: url)
-        rq.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: cookies)
-        URLSession.shared.dataTask(with: rq) { [weak self] data, _, _ in
+        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] all in   // the sign-in (the picture needs it)
+          var rq = URLRequest(url: url)
+          rq.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: all.filter { url.host?.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) ?? false })
+          URLSession.shared.dataTask(with: rq) { [weak self] data, _, _ in
             guard let self = self, let data = data, let img = UIImage(data: data) else { return }
             DispatchQueue.main.async {
                 guard self.artURL == art else { return }
                 self.info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
                 self.updateInfo()
             }
-        }.resume()
+          }.resume()
+        }
     }
 
     /// WebKit tells iOS the app can't be the "now playing" app whenever no web audio plays, and in the app no web audio
@@ -203,7 +207,8 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
         let t = player.currentTime().seconds
         i[MPNowPlayingInfoPropertyElapsedPlaybackTime] = t.isFinite ? t : 0
         i[MPNowPlayingInfoPropertyPlaybackRate] = player.timeControlStatus == .playing ? Double(player.rate) : 0.0
-        item?.nowPlayingInfo = i                           // published by the session, with the player's state
+        i[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+        session.nowPlayingInfoCenter.nowPlayingInfo = i
         if !session.isActive && wantPlay { session.becomeActiveIfPossible { _ in } }
         if i[MPMediaItemPropertyTitle] != nil && lastLogged != (i[MPMediaItemPropertyTitle] as? String ?? "") {
             lastLogged = i[MPMediaItemPropertyTitle] as? String ?? ""
@@ -217,7 +222,7 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
                                                   (rc.nextTrackCommand, "nexttrack"), (rc.previousTrackCommand, "previoustrack")]
         for (cmd, name) in pairs {
             cmd.removeTarget(nil)
-            cmd.isEnabled = actions.contains(name) || name == "play" || name == "pause"
+            cmd.isEnabled = true                           // always: the page falls back to the next/previous song
             cmd.addTarget { [weak self] _ in self?.action(name); return .success }
         }
         rc.togglePlayPauseCommand.removeTarget(nil)

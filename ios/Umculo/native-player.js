@@ -70,5 +70,13 @@
     ms.setActionHandler = (a, f) => { if (f) handlers[a] = f; else delete handlers[a]; post({cmd: 'actions', list: Object.keys(handlers)}); };
     ms.setPositionState = () => {};
   }
-  window.__umcAction = (a, detail) => { const f = handlers[a]; if (f) try { f({action: a, ...(detail || {})}); } catch (e) {} };
+  window.__umcAction = (a, detail) => { const f = handlers[a];
+    try {
+      if (f) return f({action: a, ...(detail || {})});
+      if (a === 'nexttrack' && window.nextTrack) return nextTrack();       // no handler yet: the queue's next / previous song
+      if (a === 'previoustrack' && window.prevTrack) return prevTrack();
+      const p = document.getElementById('player'); if (!p) return;
+      if (a === 'play') p.play(); else if (a === 'pause') { p._userPause = true; p.pause(); }
+      else if (a === 'seekto' && detail) p.currentTime = detail.seekTime;
+    } catch (e) {} };
 })();
