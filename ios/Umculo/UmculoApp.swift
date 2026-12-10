@@ -7,7 +7,7 @@ import SwiftUI
 @main
 struct UmculoApp: App {
     init() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
     }
 
     var body: some Scene {

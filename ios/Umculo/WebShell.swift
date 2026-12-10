@@ -17,6 +17,11 @@ struct WebShell: UIViewRepresentable {
         cfg.allowsPictureInPictureMediaPlayback = true
         cfg.applicationNameForUserAgent = "Version/16.0 Mobile/15E148 Safari/604.1 UmculoApp/0.1"   // Safari-like: HLS on, and the page knows it's the app
         cfg.userContentController.add(context.coordinator, name: "umculo")
+        // 0.2: the page's music plays in the app's native player
+        cfg.userContentController.add(context.coordinator.native, name: "player")
+        if let js = Bundle.main.url(forResource: "native-player", withExtension: "js").flatMap({ try? String(contentsOf: $0) }) {
+            cfg.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         let web = WKWebView(frame: .zero, configuration: cfg)
         web.allowsBackForwardNavigationGestures = true
         web.navigationDelegate = context.coordinator
@@ -25,6 +30,7 @@ struct WebShell: UIViewRepresentable {
         web.isOpaque = false
         web.backgroundColor = UIColor(named: "Background")
         context.coordinator.web = web
+        context.coordinator.native.web = web
         web.load(URLRequest(url: url))
         return web
     }
@@ -34,26 +40,8 @@ struct WebShell: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         let parent: WebShell
         weak var web: WKWebView?
-        init(_ p: WebShell) {
-            parent = p
-            super.init()
-            // (0.1.1) a call or another app's sound pauses the music; iOS tells an app when that's over and whether to carry on
-            // (yes after a call, not after the headphones came out). A web page never hears it, so Safari stayed paused.
-            NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)),
-                                                   name: AVAudioSession.interruptionNotification, object: nil)
-        }
-
-        @objc func interrupted(_ n: Notification) {
-            guard let info = n.userInfo, let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
-            let opts = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-            guard opts.contains(.shouldResume) else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                try? AVAudioSession.sharedInstance().setActive(true)
-                // only a pause the browser made (not one you made): the page's umcResume() knows which
-                self?.web?.evaluateJavaScript("window.umcResume ? umcResume('call ended') : false")
-            }
-        }
+        let native = NativePlayer()                   // 0.2: plays the page's music; also resumes after a call
+        init(_ p: WebShell) { parent = p }
 
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
             if (m.body as? [String: Any])?["type"] as? String == "server" { parent.onReset() }
@@ -81,9 +69,12 @@ struct WebShell: UIViewRepresentable {
             ranTest = true
             let env = ProcessInfo.processInfo.environment
             if let js = env["UMCULO_TEST_JS"] { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { w.evaluateJavaScript(js) } }
+            if env["UMCULO_TEST_NP"] != nil { native.reportNowPlaying() }
             if let t = env["UMCULO_TEST_CALL"].flatMap(Double.init) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + t) {
-                    w.evaluateJavaScript("document.querySelector('#player').pause()")   // as iOS pauses it for a call
+                    NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [
+                        AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])   // a call comes in
+                    self.native.pauseForTest()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                         NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [
                             AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
