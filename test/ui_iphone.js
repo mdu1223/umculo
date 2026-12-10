@@ -57,6 +57,13 @@ const { chromium, devices } = require('playwright');
       if (pos.lines > 2) probs.push(`a long title takes ${pos.lines} lines in the player (2 at most)`);
     }
   }
+  // 6. search: your song with every word typed beats the catalogue's first hit ("Aquatone Truth" found "Fractured Truth")
+  const top = await p.evaluate(() => { const keep = [sQ, sLib, sCat];
+    sQ = 'Aquatone Truth'; sLib = {songs: [{id: 'x1', title: 'Aquatone Deep House / Afro House DJ Set live from Truth Johannesburg', artist: 'Stay True Sounds'}], artists: [], albums: []};
+    sCat = {catalog: [{title: 'Fractured Truth', artist: 'dariusofwest'}]};
+    const a = topResult(); sQ = 'Truth'; const b = topResult(); [sQ, sLib, sCat] = keep; return [a, b]; });
+  if (!(top[0] && top[0].lib && top[0].kind === 'song')) probs.push('search: your mix with both words typed is not the top result: ' + JSON.stringify(top[0]));
+  if (!(top[1] && !top[1].lib)) probs.push('search: one word that only the catalogue song starts with should still be the catalogue: ' + JSON.stringify(top[1]));
   await p.screenshot({path: `${out}/iphone-fixes.png`});
   console.log(probs.length ? 'UI IPHONE PROBLEMS\n' + probs.join('\n') : 'UI IPHONE OK');
   await b.close();

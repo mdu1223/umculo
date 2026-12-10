@@ -1314,6 +1314,12 @@ function topResult() {
   const lp = qn.length >= 2 && (L.artists || []).find(a => norm(a.name).startsWith(qn)); if (lp) return {kind: "artist", lib: true, a: lp};
   const ls = (L.songs || [])[0]; if (ls && (norm(ls.title).startsWith(qn) || qn.includes(norm(ls.title)))) return {kind: "song", lib: true, i: 0};
   const al = (L.albums || []).find(a => norm(a.name) === qn); if (al) return {kind: "album", a: al};
+  // (4.6.2) your song with every word typed (its title, artist or album), before the catalogue's first hit: "Aquatone Truth"
+  // found the catalogue's "Fractured Truth" first, not your Aquatone set "…live from Truth Johannesburg"
+  const wn = x => (x || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();   // norm() keeping the spaces
+  const words = wn(sQ).split(" ").filter(w => w.length > 1);
+  const all = x => words.length > 1 && words.every(w => (" " + wn(`${x.title} ${x.artist} ${x.album || ""}`)).includes(" " + w));
+  const lw = (L.songs || []).findIndex(all); if (lw >= 0) return {kind: "song", lib: true, i: lw};
   if (sCat?.catalog?.length) return {kind: "song", lib: false, i: 0};
   if (ls) return {kind: "song", lib: true, i: 0};
   return null;
