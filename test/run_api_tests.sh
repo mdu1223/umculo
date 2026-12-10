@@ -27,6 +27,7 @@ if python3 test/unit_room_key.py >/dev/null 2>&1; then echo "PASS room-key"; els
 if python3 test/unit_family_delete.py >/dev/null 2>&1; then echo "PASS family-delete"; else echo "FAIL family-delete"; python3 test/unit_family_delete.py | tail -8; FAIL=1; fi
 if python3 test/unit_family_owned.py >/dev/null 2>&1; then echo "PASS family-owned"; else echo "FAIL family-owned"; python3 test/unit_family_owned.py | tail -8; FAIL=1; fi
 if timeout 60 python3 test/unit_mixfeed_cache.py >/dev/null 2>&1; then echo "PASS mixfeed-cache"; else echo "FAIL mixfeed-cache"; timeout 60 python3 test/unit_mixfeed_cache.py | tail -8; FAIL=1; fi
+if python3 test/unit_iphone_copies.py >/dev/null 2>&1; then echo "PASS iphone-copies"; else echo "FAIL iphone-copies"; python3 test/unit_iphone_copies.py | tail -8; FAIL=1; fi
 if python3 test/unit_kept_once.py >/dev/null 2>&1; then echo "PASS kept-once"; else echo "FAIL kept-once"; python3 test/unit_kept_once.py | tail -8; FAIL=1; fi
 if python3 test/unit_clientlog.py >/dev/null 2>&1; then echo "PASS clientlog"; else echo "FAIL clientlog"; python3 test/unit_clientlog.py | tail -8; FAIL=1; fi
 if python3 test/unit_song_cover.py >/dev/null 2>&1; then echo "PASS song-cover"; else echo "FAIL song-cover"; python3 test/unit_song_cover.py | tail -8; FAIL=1; fi

@@ -1,0 +1,62 @@
+"""4.6.2 (iPhone test, 10 Dec): an iPhone can't play Opus, and most of the library is Opus, so every song it hadn't played
+before was converted whole before its first sound (7-10 s). Copies are now made ahead, at the lowest priority: liked and
+most played first, songs only (not mixes), never while a mix downloads, and the cache clean-up keeps them.
+Usage: python3 test/unit_iphone_copies.py"""
+import os, sys, tempfile, time, types
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
+T = tempfile.mkdtemp()
+for k, v in {"CONFIG_DIR": T + "/config", "MUSIC_DIR": T + "/music", "STAGING_DIR": T + "/staging"}.items():
+    os.environ[k] = v
+    os.makedirs(v, exist_ok=True)
+import umculo as core, server
+server.core = core
+core.CONFIG["staging"] = T + "/staging"
+core.subsonic = types.SimpleNamespace(CFG={"stream_quality": "320", "internet_kbps": 0})
+core.log = lambda *a: None
+bad = []; n = 0
+def check(ok, what):
+    global n; n += 1
+    if not ok: bad.append(what); print("FAIL", what)
+
+def song(i, suffix, liked=0, played=0, dur=240):
+    return {"id": f"s{i}", "mtime": 1000 + i, "suffix": suffix, "bitrate": 128, "duration": dur, "path": f"{T}/s{i}.{suffix}",
+            "liked": liked, "played": played}
+ROWS = [song(1, "opus", liked=1), song(2, "opus", played=9), song(3, "mp3", played=50), song(4, "flac"), song(5, "opus")]
+asked = []
+def q(sql, args=(), one=False):
+    asked.append((sql, args))
+    return [r for r in ROWS if r["duration"] <= args[0]]
+server.db = types.SimpleNamespace(q=q)
+w = server.iphone_wanted()
+check([r["id"] for r, *_ in w] == ["s1", "s2", "s5"], f"Opus songs only, in the order asked (liked, most played): {[r['id'] for r, *_ in w]}")
+check("ORDER BY liked > 0 DESC, played DESC" in asked[0][0] and asked[0][1] == (server.LONG_LIVE,), "liked first, then most played; songs only (not long mixes)")
+check(all(k == 160 and f == "mp3" for _r, k, f, _p in w), f"as /api/ndstream would send them (MP3, the file's bitrate + 32): {[(k, f) for _r, k, f, _p in w]}")
+
+made, nice = [], []
+def fake_run(args, timeout=None, preexec_fn=None, **kw):
+    made.append(args[-1]); nice.append(preexec_fn is not None)
+    open(args[-1], "wb").write(b"mp3")
+server.subprocess = types.SimpleNamespace(run=fake_run, DEVNULL=None)
+BUSY = [True]
+core.mixget = types.SimpleNamespace(busy=lambda: BUSY[0])
+pause = server.iphone_round()
+check(not made and pause < 600, f"nothing while a mix is downloading, and a look again soon ({pause} s)")
+BUSY[0] = False
+pause = server.iphone_round(limit=2)
+check(len(made) == 2 and pause < 600, f"two a round with limit 2 ({len(made)}), then a look again soon")
+check(all(nice), "made at the lowest priority")
+pause = server.iphone_round()
+check(len(made) == 3 and pause == 3600 and server.IPHONE["done"] is False, "the rest next round; then an hour")
+server.iphone_round()
+check(server.IPHONE["done"], "all made: nothing to do")
+# the clean-up keeps them, even old and over the size limit; other converted copies still go
+d = os.path.join(T, "staging", "transcode")
+other = os.path.join(d, "zz.1.320.mp3"); open(other, "wb").write(b"x" * 10)
+old = time.time() - 90 * 86400
+for p in [other] + [w_[3] for w_ in w]:
+    os.utime(p, (old, old))
+server.prune_cache(max_mb=0)
+check(all(os.path.exists(w_[3]) for w_ in w), "the clean-up keeps the iPhone copies")
+check(not os.path.exists(other), "other old converted copies still go")
+print(f"{n - len(bad)}/{n} checks passed")
+sys.exit(1 if bad else 0)

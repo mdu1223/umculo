@@ -292,8 +292,9 @@ def stream_label(u, sid, sq, can):
 PREP_LOCKS = {}
 
 
-def prepare(r, kbps, out_fmt="mp3"):
-    """Convert a song whole into the cache (once, even if asked twice at the same time). -> path or None"""
+def prepare(r, kbps, out_fmt="mp3", low=False):
+    """Convert a song whole into the cache (once, even if asked twice at the same time). -> path or None
+    low: at the lowest CPU priority (iPhone copies made ahead, 4.6.2)."""
     cache = os.path.join(core.CONFIG["staging"], "transcode")
     os.makedirs(cache, exist_ok=True)
     final = os.path.join(cache, f"{r['id']}.{int(r['mtime'])}.{kbps}.{out_fmt}")
@@ -307,7 +308,7 @@ def prepare(r, kbps, out_fmt="mp3"):
         try:
             # a few seconds for a song; a long mix needs longer (a 55-minute one took about 2 minutes)
             subprocess.run(args, timeout=max(180, int((r["duration"] or 0) / 6)), check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=(lambda: os.nice(19)) if low else None)
             os.replace(tmp, final)
             return final
         except Exception as e:  # noqa: BLE001
@@ -1180,14 +1181,76 @@ def stream(h, u, params, download=False):
                 os.remove(tmp)
 
 
+# --------------------------------------------------------------------------- iPhone copies (4.6.2)
+# iPhones (Safari) don't play Opus, and most of the library is Opus: each song was converted whole before its first
+# sound, 7-10 s on this server (the iPhone test, 10 Dec). Converting is 4-9 s whatever the encoder, so it's done ahead:
+# one song at a time, at the lowest priority, favourites and most played first, never while a mix is downloading.
+SAFARI_CAN = {"mp3", "m4a", "aac", "flac", "wav"}
+IPHONE_KEEP = set()             # converted copies made for iPhones: the cache clean-up leaves them
+IPHONE = {"made": 0, "todo": 0, "done": False}
+
+
+def iphone_wanted():
+    """-> [(song row, kbps, out_fmt, cache path)] for library songs an iPhone would get converted, best first."""
+    sq = core.subsonic.CFG["stream_quality"]
+    fmt, want = ("raw", 0) if sq == "best" else ("mp3", int(sq))
+    rows = db.q("""SELECT song.*, COALESCE(MAX(ann.starred), 0) AS liked, COALESCE(SUM(ann.plays), 0) AS played FROM song
+                   LEFT JOIN ann ON ann.item = song.id WHERE song.duration <= ? GROUP BY song.id
+                   ORDER BY liked > 0 DESC, played DESC, song.mtime DESC""", (LONG_LIVE,)) or []
+    out, seen = [], set()
+    for r in rows:
+        if (r["suffix"] or "").lower() in SAFARI_CAN:
+            continue
+        for net in ("home", "internet"):              # the same copy for both, unless the internet cap is lower
+            convert, kbps, out_fmt = plan(r, fmt, want, SAFARI_CAN, net)
+            if not convert:
+                continue
+            kbps, out_fmt = kbps or 320, out_fmt or "mp3"
+            final = os.path.join(core.CONFIG["staging"], "transcode", f"{r['id']}.{int(r['mtime'])}.{kbps}.{out_fmt}")
+            if final not in seen:
+                seen.add(final)
+                out.append((r, kbps, out_fmt, final))
+    return out
+
+
+def iphone_round(limit=40):
+    """Make up to `limit` iPhone copies. -> seconds until the next round."""
+    wanted = iphone_wanted()
+    IPHONE_KEEP.clear()
+    IPHONE_KEEP.update(w[3] for w in wanted)
+    todo = [w for w in wanted if not os.path.exists(w[3])]
+    IPHONE.update(todo=len(todo), done=not todo)
+    for n, (r, kbps, out_fmt, final) in enumerate(todo):
+        if core.mixget.busy() or n >= limit:            # a mix downloading has the line; then a look again
+            return 120
+        if prepare(r, kbps, out_fmt, low=True):
+            IPHONE["made"] += 1
+    if todo:
+        core.log(f"iPhone copies: {IPHONE['made']} made, all {len(wanted)} ready")
+    return 3600
+
+
+def iphone_copies():
+    time.sleep(300)                                   # after start-up's own work
+    while True:
+        try:
+            pause = iphone_round()
+        except Exception as ex:  # noqa: BLE001
+            core.log("iPhone copies:", ex)
+            pause = 600
+        time.sleep(pause)
+
+
 def prune_cache(max_mb=3000, days=30):
-    """Converted copies are kept for quick replays and seeking; old ones go."""
+    """Converted copies are kept for quick replays and seeking; old ones go (not the iPhone copies of library songs)."""
     d = os.path.join(core.CONFIG["staging"], "transcode")
     if not os.path.isdir(d):
         return
     files = []
     for f in os.listdir(d):
         p = os.path.join(d, f)
+        if p in IPHONE_KEEP:
+            continue
         try:
             st = os.stat(p)
         except OSError:

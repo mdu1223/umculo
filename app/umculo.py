@@ -2920,6 +2920,8 @@ def main():
     links.after_jobs()
     threading.Thread(target=scan_loop, daemon=True).start()
     threading.Thread(target=retry_loop, daemon=True).start()
+    if builtin():
+        threading.Thread(target=server.iphone_copies, daemon=True, name="iphone-copies").start()   # (4.6.2)
     if not CONFIG["password"]:
         log("WARNING: UMCULO_PASSWORD is not set - the page is open to anyone on the network")
     log(f"Umculo listening on :{CONFIG['port']} - sources: {', '.join(CONFIG['sources'])}")
