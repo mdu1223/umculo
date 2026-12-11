@@ -28,7 +28,7 @@
 - **Gapless and crossfade.** The next song is ready before this one ends; crossfade is a setting (an album or mix always flows straight on).
 - **Karaoke and visualiser.** Full-screen synced lyrics that fill as they're sung, or a visualiser that moves with the music.
 - **Listen together.** Start a room and share the code: everyone hears the same song at the same moment on their own phone, and anyone can add songs. Guests play the DJ's music but can't download into the DJ's library.
-- **On this phone.** Save a playlist, album, smart mix or DJ mix to your phone and it plays with no internet (the web app works offline). *Keep my newest mixes on this phone* (your account page) saves your newest 1–3 mixes by themselves, for no signal or load-shedding; older ones make way.
+- **On this phone.** Save a playlist, album, smart mix or DJ mix to your phone and it plays with no internet (the web app works offline; in the iPhone app, from 0.3, the app keeps the files itself and opens on *On this phone* when there's no connection). *Keep my newest mixes on this phone* (your account page) saves your newest 1–3 mixes by themselves, for no signal or load-shedding; older ones make way.
 - **Data saver.** A switch per phone for mobile data: songs at 160 kbps, videos only when you turn them on, nothing loaded ahead.
 - **Share a moment.** From the player's menu: a link to the song, or to this moment in a mix (with the song playing there), for WhatsApp. The link opens Umculo at that spot; for a YouTube mix the YouTube link at that time is added for anyone else.
 - **Car mode.** Big buttons for the dashboard (play, the next or previous song, also inside a mix, and like), with the screen kept on.

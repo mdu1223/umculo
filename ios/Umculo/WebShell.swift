@@ -15,10 +15,12 @@ struct WebShell: UIViewRepresentable {
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []        // the next song in the queue starts by itself
         cfg.allowsPictureInPictureMediaPlayback = true
-        cfg.applicationNameForUserAgent = "Version/16.0 Mobile/15E148 Safari/604.1 UmculoApp/0.1"   // Safari-like: HLS on, and the page knows it's the app
+        cfg.applicationNameForUserAgent = "Version/16.0 Mobile/15E148 Safari/604.1 UmculoApp/" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")   // Safari-like: HLS on, and the page knows it's the app
         cfg.userContentController.add(context.coordinator, name: "umculo")
         // 0.2: the page's music plays in the app's native player
         cfg.userContentController.add(context.coordinator.native, name: "player")
+        // 0.3: songs and mixes saved on this phone (OfflineStore)
+        cfg.userContentController.add(OfflineStore.shared, name: "offline")
         if let js = Bundle.main.url(forResource: "native-player", withExtension: "js").flatMap({ try? String(contentsOf: $0) }) {
             cfg.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
@@ -31,7 +33,8 @@ struct WebShell: UIViewRepresentable {
         web.backgroundColor = UIColor(named: "Background")
         context.coordinator.web = web
         context.coordinator.native.web = web
-        web.load(URLRequest(url: url))
+        OfflineStore.shared.web = web
+        web.load(URLRequest(url: url, timeoutInterval: 15))     // no answer in 15 s: the copy of the page on this phone
         return web
     }
 
@@ -86,6 +89,17 @@ struct WebShell: UIViewRepresentable {
         #endif
 
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+            // 0.3: no connection to the server: the copy of the page kept on this phone, as if from the server (the same
+            // address, so the same saved lists and sign-in), which opens on "On this phone"
+            let ne = e as NSError
+            let offline = ne.domain == NSURLErrorDomain && [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost,
+                NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed,
+                NSURLErrorInternationalRoamingOff, NSURLErrorSecureConnectionFailed].contains(ne.code)
+            if offline, let page = try? String(contentsOf: OfflineStore.shared.shellURL) {
+                NSLog("UMCOFFLINE no connection (%d): the page from this phone", ne.code)
+                w.loadHTMLString("<script>window.__umcShell = true</script>" + page, baseURL: parent.url)
+                return
+            }
             let html = "<meta name=viewport content='width=device-width'><body style='font:17px -apple-system;padding:40px 24px;text-align:center'>"
                 + "<h2>Can't reach Umculo</h2><p>\(e.localizedDescription)</p><p><a href='\(parent.url.absoluteString)'>Try again</a></p>"
                 + "<p><a href='#' onclick=\"webkit.messageHandlers.umculo.postMessage({type:'server'})\">Change the address</a></p></body>"

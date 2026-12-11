@@ -2954,6 +2954,19 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 const offStore = () => store.get("umc_off", {songs: {}, lists: {}});
 const offKey = u => new URL(u, location.href).pathname;
 let offBusy = null;
+// (4.8.0) the iPhone app (0.3+) keeps saved songs itself: a web view in an app gets no service worker, so files in the
+// browser's cache never played there (its player streams from the server, and with no connection the app couldn't open).
+// Here the app downloads each file, plays it from the phone and keeps a copy of this page to open without a connection.
+const NATIVE_OFF = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.offline);
+let offN = 0; const offWait = {};
+window.__umcOffReply = (id, ok, n) => { const f = offWait[id]; if (f) { delete offWait[id]; f({ok, n}); } };
+const nativeOff = (cmd, x = {}) => new Promise(res => { const id = ++offN; offWait[id] = res;
+  try { webkit.messageHandlers.offline.postMessage({cmd, id, ...x}); } catch (e) { delete offWait[id]; res({ok: false, n: 0}); } });
+const coverPath = cu => { try { const u = new URL(cu, location.href); return u.pathname.startsWith("/api/ndcover/") ? u.pathname : ""; } catch (e) { return ""; } };
+// a saved song's cover with no connection: from the covers kept on this phone (the service worker does this in Safari)
+document.addEventListener("error", e => { const im = e.target;
+  if (!im || im.tagName !== "IMG" || im._offTry || !("caches" in window)) return; const cp = coverPath(im.src); if (!cp) return; im._offTry = true;
+  caches.open("umc-covers").then(c => c.match(cp, {ignoreSearch: true})).then(r => r && r.blob()).then(b => { if (b) im.src = URL.createObjectURL(b); }).catch(() => {}); }, true);
 function offBtn(id, name, listKey, small) {
   const saved = !!offStore().lists[id];
   if (!("caches" in window)) return "";
@@ -2969,8 +2982,11 @@ async function offSave(id, name, list, btn) {
   for (const it of list) {
     const k = qid(it), path = offKey(fileSrc(it));
     try {
-      if (!(await c.match(path))) { const r = await fetch(fileSrc(it)); if (!r.ok) throw new Error(r.status); await c.put(path, r); }
-      const cu = it.cover_big || it.cover; if (cu && cu.startsWith("/api/ndcover/")) { const u = new URL(cu, location.href), ck = u.pathname + "?s=" + (u.searchParams.get("s") || "");
+      if (NATIVE_OFF) { const r = await nativeOff("save", {path, url: new URL(fileSrc(it), location.href).href}); if (!r.ok) throw new Error("not saved"); }
+      else if (!(await c.match(path))) { const r = await fetch(fileSrc(it)); if (!r.ok) throw new Error(r.status); await c.put(path, r); }
+      const cu = it.cover_big || it.cover;
+      if (NATIVE_OFF && coverPath(cu)) nativeOff("save", {path: coverPath(cu), url: new URL(cu, location.href).href});   // the lock screen's picture
+      if (cu && cu.startsWith("/api/ndcover/")) { const u = new URL(cu, location.href), ck = u.pathname + "?s=" + (u.searchParams.get("s") || "");
         if (!(await cv.match(ck))) { const r = await fetch(cu); if (r.ok) await cv.put(ck, r); } }
       st.songs[k] = {nd_id: it.nd_id, deezer_id: it.deezer_id, title: it.title, artist: it.artist, album: it.album, album_id: it.album_id, cover: it.cover, duration: it.duration, path};
     } catch (e) { failed++; }
@@ -2985,7 +3001,11 @@ async function offDrop(id) {                     // off this phone, and its file
   const st = offStore(), l = st.lists[id]; if (!l) return;
   delete st.lists[id];
   const still = new Set(Object.values(st.lists).flatMap(x => x.ids)), c = await caches.open("umc-offline");
-  for (const k of l.ids) if (!still.has(k) && st.songs[k]) { await c.delete(st.songs[k].path); delete st.songs[k]; }
+  for (const k of l.ids) if (!still.has(k) && st.songs[k]) {
+    if (NATIVE_OFF) await nativeOff("drop", {path: st.songs[k].path}); else await c.delete(st.songs[k].path);
+    const cp = coverPath(st.songs[k].cover); delete st.songs[k];
+    if (NATIVE_OFF && cp && !Object.values(st.songs).some(x => coverPath(x.cover) === cp)) await nativeOff("drop", {path: cp});
+  }
   store.set("umc_off", st);
 }
 async function offRemove(id) {
@@ -2997,7 +3017,8 @@ async function offRemove(id) {
 const offItems = l => l.ids.map(k => offStore().songs[k]).filter(Boolean);
 async function openOffline() {
   const st = offStore(); let used = "";
-  try { const e = await navigator.storage.estimate(); used = ` · ${gbs(e.usage)} used`; } catch (e) {}
+  if (NATIVE_OFF) { const r = await nativeOff("usage"); if (r.ok) used = ` · ${gbs(r.n)} used`; }
+  else try { const e = await navigator.storage.estimate(); used = ` · ${gbs(e.usage)} used`; } catch (e) {}
   const lists = Object.entries(st.lists).sort((a, b) => b[1].at - a[1].at);
   LISTS.offall = lists.flatMap(([, l]) => offItems(l)).filter((x, i, a) => a.findIndex(y => qid(y) === qid(x)) === i);
   openSheet(`<div class="grab"></div><div class="rowline"><div class="meta"><div class="t" style="font-size:20px;font-weight:800">On this phone</div>
@@ -3013,8 +3034,31 @@ function offlineStart() {
   try { me = JSON.parse(localStorage.getItem("umc_me") || "null") || {user: {}}; } catch (e) { me = {user: {}}; }
   if (!Object.keys(offStore().lists).length) return toast("No connection to your server, and nothing saved on this phone yet");
   toast("You're offline: playing what's saved on this phone"); openOffline();
+  if (window.__umcShell) offBackCheck();
 }
-window.addEventListener("online", () => { if (!me?.user?.id) whoami(); });
+// (4.8.0) songs saved before the app kept them itself (app 0.2 put them in the browser's cache, which it can't play
+// from): the app gets its own copy, once, then the browser's copy goes
+async function offMigrate() {
+  if (!NATIVE_OFF || offBusy || offMigrate.done) return; offMigrate.done = true;
+  const st = offStore(); let moved = 0;
+  for (const [k, x] of Object.entries(st.songs)) {
+    if ((await nativeOff("has", {path: x.path})).ok) continue;
+    const r = await nativeOff("save", {path: x.path, url: new URL(fileSrc({...x, nd_id: x.nd_id}), location.href).href});
+    if (r.ok) { moved++; try { await (await caches.open("umc-offline")).delete(x.path); } catch (e) {} }
+    const cp = coverPath(x.cover); if (cp && !(await nativeOff("has", {path: cp})).ok) nativeOff("save", {path: cp, url: new URL(x.cover, location.href).href});
+  }
+  if (moved) plog("app", `moved ${moved} saved songs to the app's own storage`);
+}
+// (4.8.0) the app opened its copy of this page with no connection: once the server answers again (and nothing is
+// playing, so the music doesn't stop), the page comes from the server again
+function offBackCheck() {
+  clearTimeout(offBackCheck.t);
+  offBackCheck.t = setTimeout(async () => {
+    try { const r = await fetch("/api/me", {cache: "no-store"}); if (r.ok && $("#player").paused) return location.replace(location.origin + "/"); } catch (e) {}
+    offBackCheck();
+  }, 20000);
+}
+window.addEventListener("online", () => { if (window.__umcShell) return offBackCheck(); if (!me?.user?.id) whoami(); });
 /* ---------- radio: an artist, style, mood or era; keep cooking carries it on forever ---------- */
 let radioSt = null;
 async function playRadio(q, btn) {
@@ -4641,6 +4685,7 @@ async function whoami() {
   if (r.status === 401) return showLogin();
   me = await r.json();
   if (!window.PAGE_V) window.PAGE_V = me.version || "";
+  if (NATIVE_OFF) { nativeOff("shell", {version: me.version || ""}); setTimeout(offMigrate, 30000); }   // the app keeps this page, to open with no connection
   try { localStorage.setItem("umc_me", JSON.stringify(me)); } catch (e) {}
   getStreamKey(); partyFromLink(); loadSideLib(); setTimeout(keepNewest, 20000);
   if (!rc && !$("#q").value.trim()) renderSearchHome();

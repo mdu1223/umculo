@@ -164,6 +164,16 @@ mixes, and brings in music the user owns or has the right to download.
 - (4.7.6) Keep cooking doesn't start from a mix or an episode (a library mix as the last thing in the queue asked
   `/api/cook/local|new/<mix>` — refused, no style — at every tick: 187 times in a few minutes), and a seed that gave nothing
   waits 5 minutes (`cookMore.none`). Found by the full app tour (`~/server/safari-test/apptest-full.js`).
+- (4.8.0, app 0.3) **Saved on this phone in the app**: a web view in an app gets no service worker, so the browser-cache way
+  never played there. With `webkit.messageHandlers.offline` (`NATIVE_OFF`) the page hands each file to the app
+  (`nativeOff('save'|'drop'|'has'|'usage'|'shell')`, replies via `__umcOffReply`): `OfflineStore.swift` downloads with the
+  sign-in cookies into Application Support (not backed up), indexed by path; `NativePlayer` plays a saved path from the
+  phone (and its lock-screen cover). The page is kept (`shell.html`, fetched when the version changes); with no connection
+  (15 s timeout) the app loads it with the server as base URL (same saved lists, `window.__umcShell`), `offlineStart` opens
+  *On this phone*, and `offBackCheck` goes back to the server when it answers and nothing plays. Covers offline come from
+  the `umc-covers` cache (`error` listener on images). Songs saved by app 0.2 (browser cache) move over once
+  (`offMigrate`). Checked in the simulator with the tunnel cut (`~/server/safari-test/apptest-off1.js`, `off4`); CI:
+  `ui_appbridge`.
 
 ## Signing in to YouTube (`ytsignin.py`, 4.5.0)
 - A cookies file from a computer browser signed in to YouTube (a page can't read another site's cookies, and a sign-in
@@ -203,7 +213,8 @@ mixes, and brings in music the user owns or has the right to download.
 
 ## Checks before every commit
     python3 -m compileall -q app
-    python3 test/page_check.py              # after editing index.html
+    python3 test/page_check.py              # after editing index.html (duplicate names only: it doesn't check syntax;
+                                            # node --check the script too, or run a screen test)
     bash test/run_api_tests.sh              # every suite must print PASS (48 suites)
 
 Screen tests:

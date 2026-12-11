@@ -82,7 +82,10 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
         store.getAllCookies { [weak self] all in
             guard let self = self else { return }
             self.cookies = all.filter { url.host?.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) ?? false }
-            let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: self.cookies])
+            // 0.3: saved on this phone: played from here, with or without a connection
+            let local = OfflineStore.shared.localFile(for: url)
+            if local != nil { NSLog("UMCNATIVE playing from this phone %@", url.path) }
+            let asset = local.map { AVURLAsset(url: $0) } ?? AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: self.cookies])
             let it = AVPlayerItem(asset: asset)
             it.preferredForwardBufferDuration = 30
             self.item = it
@@ -176,6 +179,9 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
         if art.isEmpty { artURL = ""; info.removeValue(forKey: MPMediaItemPropertyArtwork); updateInfo(); return }  // no picture: not the last song's
         guard art != artURL, let base = web?.url, let url = URL(string: art, relativeTo: base)?.absoluteURL, !art.isEmpty else { return }
         artURL = art
+        if let f = OfflineStore.shared.localFile(for: url), let img = UIImage(contentsOfFile: f.path) {   // 0.3: a saved cover
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }; updateInfo(); return
+        }
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] all in   // the sign-in (the picture needs it)
           var rq = URLRequest(url: url)
           rq.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: all.filter { url.host?.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) ?? false })

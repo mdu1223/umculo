@@ -35,6 +35,35 @@ const path = require('path');
     if (!r.actions || r.jumped !== 1) probs.push(`${tag}: the lock screen's next button doesn't reach the page: ${JSON.stringify(r)}`);
     await ctx.close();
   }
+  // (4.8.0) app 0.3 keeps saved songs itself: "Save to phone" hands each file to the app (no download into the browser's
+  // cache, which an app's web view can't play from), removing drops them, and the page is handed over for offline starts
+  {
+    const ctx = await b.newContext({...devices['iPhone 13'], serviceWorkers: 'block'});
+    await ctx.addInitScript(`window.__posts = []; window.__off = []; window.webkit = {messageHandlers: {
+      player: {postMessage: m => window.__posts.push(JSON.parse(JSON.stringify(m)))},
+      offline: {postMessage: m => { window.__off.push(JSON.parse(JSON.stringify(m))); setTimeout(() => window.__umcOffReply && __umcOffReply(m.id, true, 1000), 10); }}}};`);
+    await ctx.addInitScript({path: path.join(__dirname, '..', 'ios', 'Umculo', 'native-player.js')});
+    const p = await ctx.newPage(); p.on('pageerror', e => probs.push('PAGE ERROR ' + e.message));
+    await p.goto(base + '/'); await p.waitForTimeout(1200);
+    if (user && await p.$('#login:not([hidden])')) { await p.fill('#lg-user', user); await p.fill('#lg-pass', pass); await p.click('#login .btn'); await p.waitForTimeout(2500); }
+    const r = await p.evaluate(async () => {
+      const shell = (window.__off || []).filter(m => m.cmd === 'shell').map(m => m.version);
+      let audio = 0; const of = window.fetch; window.fetch = (u, ...a) => { if (/\/api\/(nd)?stream\//.test(String(u))) audio++; return of(u, ...a); };
+      try {
+        const it = {nd_id: 'offsong1', title: 'Saved Song', artist: 'Singer', duration: 200, cover: '/api/ndcover/offalb1?s=300'};
+        window.__off.length = 0; await offSave('offtest', 'Offline test', [it]);
+        const saved = __off.filter(m => m.cmd === 'save').map(m => m.path), listed = !!offStore().lists.offtest;
+        __off.length = 0; await offDrop('offtest');
+        const dropped = __off.filter(m => m.cmd === 'drop').map(m => m.path);
+        return {shell, audio, saved, listed, dropped};
+      } finally { window.fetch = of; }
+    });
+    if (!r.shell.length || !r.shell[0]) probs.push('app 0.3: the page isn\'t handed to the app for starting offline: ' + JSON.stringify(r));
+    if (r.audio) probs.push('app 0.3: "Save to phone" downloaded the song into the browser\'s cache instead of the app: ' + JSON.stringify(r));
+    if (!(r.saved.includes('/api/ndstream/offsong1') && r.saved.includes('/api/ndcover/offalb1') && r.listed)) probs.push('app 0.3: the song and its cover weren\'t handed to the app: ' + JSON.stringify(r));
+    if (!(r.dropped.includes('/api/ndstream/offsong1') && r.dropped.includes('/api/ndcover/offalb1'))) probs.push('app 0.3: removing from the phone didn\'t delete the app\'s files: ' + JSON.stringify(r));
+    await ctx.close();
+  }
   console.log(probs.length ? 'UI APPBRIDGE PROBLEMS\n' + probs.join('\n') : 'UI APPBRIDGE OK');
   await b.close();
 })();
