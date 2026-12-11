@@ -3683,8 +3683,12 @@ async function advance(natural) {
   p.pause(); if (natural) toast("That's the end of the queue");
 }
 async function cookMore() {                  // the queue's running out: cook more in the same style
-  if (cooking || keepCook === "off" || !pq.length || (party && !party.dj) || pq[pq.length - 1]?.mix_url) return false;
-  const seed = [...pq].reverse().find(x => x.nd_id) && keepCook === "local" ? [...pq].reverse().find(x => x.nd_id) : pq[pq.length - 1];
+  // (4.7.6) not after a mix or an episode (a library mix asked the server, which has no style for it, every tick it played:
+  // 187 refused asks in a few minutes, 11 Dec), and a seed that gave nothing waits 5 minutes before it's asked again
+  const last = pq[pq.length - 1];
+  if (cooking || keepCook === "off" || !pq.length || (party && !party.dj) || last?.mix_url || isLong(last)) return false;
+  const seed = [...pq].reverse().find(x => x.nd_id) && keepCook === "local" ? [...pq].reverse().find(x => x.nd_id) : last;
+  if (cookMore.none?.[qid(seed)] > Date.now() - 300000) return false;
   cooking = true;
   const have = new Set(pq.map(qid));
   // the style is what's been playing (the playlist's own songs first) and the playlist's name, not just the last song
@@ -3700,7 +3704,7 @@ async function cookMore() {                  // the queue's running out: cook mo
       r = await get("new");
       if (r.songs.length && keepCook === "local") toast(`Played all your ${r.style || "songs in this style"}; cooking new ones`);
     }
-    if (!r.songs.length) return false;
+    if (!r.songs.length) { (cookMore.none ||= {})[qid(seed)] = Date.now(); return false; }
     pq.push(...r.songs.slice(0, 25).map(x => ({...x, _cooked: r.style || true}))); saveQueue();
     if (npOpen() && npView === "next") renderPlayer();
     return true;

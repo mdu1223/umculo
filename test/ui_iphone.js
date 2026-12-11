@@ -107,6 +107,19 @@ const { chromium, devices } = require('playwright');
     const open = [getComputedStyle(document.documentElement).overflowY, getComputedStyle($('#panel')).overscrollBehaviorY];
     closeSheet(); await new Promise(r => setTimeout(r, 300)); return [...open, getComputedStyle(document.documentElement).overflowY]; });
   if (scr[0] !== 'hidden' || scr[1] !== 'contain' || scr[2] === 'hidden') probs.push('with a menu open the page behind can still scroll (or stays locked after): ' + JSON.stringify(scr));
+  // 12. (4.7.6) "keep cooking" doesn't ask after a library mix (no style: refused at every tick, 187 times in a few minutes),
+  // and a song that gave nothing isn't asked again at once
+  const cook = await p.evaluate(async () => { const keep = [pq, pi, keepCook]; let asks = 0; const of = window.fetch;
+    window.fetch = (u, ...a) => { if (String(u).includes('/api/cook/')) asks++; return of(u, ...a); };
+    try {
+      keepCook = 'local'; pq = [{nd_id: 'mixlong1', title: 'A Mix', artist: 'DJ', duration: 3600}]; pi = 0;
+      await cookMore(); await cookMore(); const afterMix = asks;
+      pq = [{nd_id: 'nosuchsong1', title: 'A Song', artist: 'X', duration: 200}]; pi = 0;
+      await cookMore(); const first = asks - afterMix; await cookMore(); const second = asks - afterMix - first;
+      return {afterMix, first, second};
+    } finally { window.fetch = of; [pq, pi, keepCook] = keep; } });
+  if (cook.afterMix !== 0) probs.push('keep cooking asks the server after a library mix: ' + JSON.stringify(cook));
+  if (!(cook.first > 0 && cook.second === 0)) probs.push('a song that gave nothing to cook is asked again at once: ' + JSON.stringify(cook));
   await p.screenshot({path: `${out}/iphone-fixes.png`});
   console.log(probs.length ? 'UI IPHONE PROBLEMS\n' + probs.join('\n') : 'UI IPHONE OK');
   await b.close();

@@ -161,6 +161,9 @@ mixes, and brings in music the user owns or has the right to download.
   app 0.2.1 gets it): WebKit swaps `navigator.mediaSession` for a fresh object when it tidies memory, and a hook on the
   object itself was lost — the lock screen kept its first song (an earlier song, or the mix's name) however the mix
   moved. `ui_appbridge` checks it. Found in the simulator app: `~/server/safari-test/apptest-meta.js`.
+- (4.7.6) Keep cooking doesn't start from a mix or an episode (a library mix as the last thing in the queue asked
+  `/api/cook/local|new/<mix>` — refused, no style — at every tick: 187 times in a few minutes), and a seed that gave nothing
+  waits 5 minutes (`cookMore.none`). Found by the full app tour (`~/server/safari-test/apptest-full.js`).
 
 ## Signing in to YouTube (`ytsignin.py`, 4.5.0)
 - A cookies file from a computer browser signed in to YouTube (a page can't read another site's cookies, and a sign-in
