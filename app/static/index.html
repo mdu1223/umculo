@@ -2945,7 +2945,8 @@ async function offSave(id, name, list, btn) {
     } catch (e) { failed++; }
     offBusy.done++; if (btn) btn.innerHTML = `<span class="spin"></span>${offBusy.done}/${offBusy.total}`;
   }
-  st.lists[id] = {name, ids: list.map(qid).filter(k => st.songs[k]), at: Date.now()};
+  // a list nothing could be saved for isn't kept: it looked saved, and "Keep my newest mixes" never tried it again
+  const ids = list.map(qid).filter(k => st.songs[k]); if (ids.length) st.lists[id] = {name, ids, at: Date.now()};
   store.set("umc_off", st); offBusy = null;
   if (btn && btn.isConnected) { btn.disabled = false; btn.outerHTML = offBtn(id, name, "", btn.classList.contains("small")); }
   toast(failed ? `Saved ${list.length - failed} of ${list.length} to this phone` : `“${name}” is on this phone: it plays without the internet`);

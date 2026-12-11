@@ -84,6 +84,17 @@ const { chromium, devices } = require('playwright');
   await p.evaluate(() => keepNewest()); await p.waitForTimeout(3000);
   kept = await p.evaluate(() => Object.keys(offStore().lists));
   if (kept.includes('mix-' + lib.id)) probs.push('keep newest: an older auto-kept mix did not make way: ' + JSON.stringify(kept));
+  // a save that failed (no connection) isn't shown as kept, and the next round saves it
+  await p.evaluate(() => store.set('umc_off', {songs: {}, lists: {}}));
+  newest = [{nd_id: lib.id, title: 'Newest Mix', artist: 'DJ Test', duration: 3600, cover: ''}];
+  await ctx.route('**/api/ndstream/**', r => r.abort());
+  await p.evaluate(() => keepNewest()); await p.waitForFunction(() => !offBusy, null, {timeout: 20000}).catch(() => {}); await p.waitForTimeout(500);
+  kept = await p.evaluate(() => Object.keys(offStore().lists));
+  if (kept.length) probs.push('keep newest: a failed save is shown as kept on the phone: ' + JSON.stringify(kept));
+  await ctx.unroute('**/api/ndstream/**');
+  await p.evaluate(() => keepNewest()); await p.waitForFunction(() => !offBusy && Object.keys(offStore().lists).length > 0, null, {timeout: 20000}).catch(() => {});
+  kept = await p.evaluate(() => Object.values(offStore().lists).map(l => l.ids.length));
+  if (!(kept.length === 1 && kept[0] === 1)) probs.push('keep newest: a failed save was not tried again: ' + JSON.stringify(kept));
   await p.evaluate(() => { store.set('umc_off', {songs: {}, lists: {}}); setSaver(true); });
   newest = [{nd_id: lib.id, title: 'Newest Mix', artist: 'DJ Test', duration: 3600, cover: ''}];
   await p.evaluate(() => keepNewest()); await p.waitForTimeout(2000);
