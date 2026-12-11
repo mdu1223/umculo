@@ -945,6 +945,10 @@ body.car-on{overflow:hidden}
   .panel.np-panel .np-sub{position:sticky;top:0;z-index:4;margin:0 -16px 10px;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;background:var(--bg)}
   .panel:not(.np-panel){max-height:calc(100dvh - env(safe-area-inset-top) - 12px)}
 }
+/* 4.7.4: a menu or the player over the page on a phone: the page behind doesn't scroll (iOS handed the swipe to it when the
+   menu reached its end, and the menu stopped scrolling for a moment: 11 Dec, the player's More in the app) */
+.sheet,.panel{overscroll-behavior:contain}
+@media (max-width:899px){ html:has(#sheet.open),html:has(#sheet.open) body{overflow:hidden} }
 </style>
 </head>
 <body>
@@ -3520,7 +3524,7 @@ function bindPlayer(it, startAt) {
     navigator.mediaSession.metadata = new MediaMetadata({title: it.title, artist: it.artist, album: it.album || "",
       artwork: (it.cover_big || it.cover) ? [{src: new URL(it.cover_big || it.cover, location.href).href, sizes: "512x512"}] : []});
     const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) {} };
-    it._lockK = it._lockSongs = undefined;         // played again: the lock screen is worked out afresh (lockTick)
+    it._lockSongs = undefined;                     // played again: the lock screen is worked out afresh (lockTick)
     h("play", () => p.play()); h("pause", () => { p._userPause = true; p.pause(); }); h("nexttrack", () => mixJump(1)); h("previoustrack", () => mixJump(-1));
     h("seekto", e => { p.currentTime = e.seekTime; });
     h("seekbackward", e => { p.currentTime = Math.max(0, p.currentTime - (e.seekOffset || 15)); });
@@ -4123,17 +4127,28 @@ function mixJump(dir) {
   return prev != null ? chapSeek(prev) : t > 5 ? chapSeek(0) : prevTrack();
 }
 function lockTick(it) {
-  if (!("mediaSession" in navigator) || !isLong(it)) return;
-  const c = chapCache[chapKey(it)]; if (!c?.tracks?.length) return;
-  const k = chapAt(c, $("#player").currentTime), x = c.tracks[k], key = k + "|" + (x ? x.artist + x.title : "");
-  if (key === it._lockK) return;                 // the same song (the finder may still rename it: then it updates)
-  it._lockK = key;
+  // (4.7.4) the lock screen's song is checked on every tick, not only when the mix moves to its next song: the app's lock
+  // screen showed an earlier song (Lil Wayne, from the queue the night before) over a whole mix song (11 Dec, Fatso 98).
+  // The app's lock screen is also sent again every 15 s, so whatever it missed comes right by itself.
+  if (!("mediaSession" in navigator) || !it) return;
+  const ms = navigator.mediaSession, m = ms.metadata, long = isLong(it);
+  let want = {title: it.title, artist: it.artist}, c = null;
+  if (long) {
+    c = chapFor(it);                               // loads the mix's songs if nothing has yet (an app reopened mid-mix showed only the mix's name)
+    if (c?.tracks?.length) { const x = c.tracks[chapAt(c, $("#player").currentTime)]; if (x) want = {title: x.title, artist: x.artist}; }
+  }
+  const wrong = !m || m.title !== want.title || m.artist !== want.artist;
+  const again = window.__umcNative && Date.now() - (lockTick.at || 0) > 15000;
+  if (!wrong && !again) return;
+  if (wrong && m && m.title !== it.title && !(c?.tracks || []).some(x => x.title === m.title))
+    plog("lock screen fixed", `it showed "${m.title}" while "${want.title}" played`);
+  lockTick.at = Date.now();
   try {
-    navigator.mediaSession.metadata = new MediaMetadata({title: x ? x.title : it.title, artist: x ? x.artist : it.artist, album: it.title,
+    ms.metadata = new MediaMetadata({title: want.title, artist: want.artist, album: long ? it.title : it.album || "",
       artwork: (it.cover_big || it.cover) ? [{src: new URL(it.cover_big || it.cover, location.href).href, sizes: "512x512"}] : []});
-    if (mixSpots(it).length >= 2 && !it._lockSongs) {                  // song buttons, not 15-second skips, on the lock screen
+    if (long && c?.tracks?.length && mixSpots(it).length >= 2 && !it._lockSongs) {   // song buttons, not 15-second skips, on the lock screen
       it._lockSongs = true;
-      for (const a of ["seekbackward", "seekforward"]) try { navigator.mediaSession.setActionHandler(a, null); } catch (e) {}
+      for (const a of ["seekbackward", "seekforward"]) try { ms.setActionHandler(a, null); } catch (e) {}
     }
   } catch (e) {}
 }

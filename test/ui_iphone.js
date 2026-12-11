@@ -90,6 +90,23 @@ const { chromium, devices } = require('playwright');
   const heart = await p.evaluate(() => { const b = $('#mini-like'); b.hidden = false; b.classList.add('on'); b.innerHTML = HEART(true);
     const c = getComputedStyle(b); const r = {bg: c.backgroundColor, color: c.color}; b.classList.remove('on'); return r; });
   if (!/rgba\(0, 0, 0, 0\)|transparent/.test(heart.bg) || heart.bg === heart.color) probs.push('a liked song\'s heart in the bottom bar sits on an orange disc: ' + JSON.stringify(heart));
+  // 10. (4.7.4) the lock screen's song is checked on every tick: an earlier song's name left there (the app showed Lil Wayne
+  // over a mix, 11 Dec) is put right, not kept until the mix's next song
+  const lockS = await p.evaluate(() => { const it = {nd_id: 'locktest', title: 'A Mix', artist: 'A DJ', duration: 3600};
+    chapCache.locktest = {tracks: [{t: 0, title: 'Song One', artist: 'Singer'}, {t: 99999, title: 'Song Two', artist: 'Other'}]};
+    lockTick(it); const first = navigator.mediaSession.metadata?.title;
+    navigator.mediaSession.metadata = new MediaMetadata({title: 'Nightmares Of The Bottom', artist: 'Lil Wayne'});
+    lockTick(it); const r = [first, navigator.mediaSession.metadata?.title, navigator.mediaSession.metadata?.album]; delete chapCache.locktest; return r; });
+  if (lockS[0] !== 'Song One' || lockS[1] !== 'Song One' || lockS[2] !== 'A Mix') probs.push('the lock screen keeps an earlier song\'s name over the mix: ' + JSON.stringify(lockS));
+  // 10b. (4.7.4) a mix picked up where it was (the app reopened) loads its songs for the lock screen without the player open
+  const lockL = await p.evaluate(() => { const it = {nd_id: 'locktest2', title: 'A Mix', artist: 'A DJ', duration: 3600}; delete chapCache.locktest2;
+    lockTick(it); const r = !!chapCache.locktest2; delete chapCache.locktest2; return r; });
+  if (!lockL) probs.push('a mix picked up where it was never loads its songs for the lock screen (only the mix\'s name shows)');
+  // 11. (4.7.4) a menu over the page: the page behind doesn't scroll, the menu keeps its swipes
+  const scr = await p.evaluate(async () => { openSheet('<div style="height:3000px">long menu</div>'); await new Promise(r => setTimeout(r, 300));
+    const open = [getComputedStyle(document.documentElement).overflowY, getComputedStyle($('#panel')).overscrollBehaviorY];
+    closeSheet(); await new Promise(r => setTimeout(r, 300)); return [...open, getComputedStyle(document.documentElement).overflowY]; });
+  if (scr[0] !== 'hidden' || scr[1] !== 'contain' || scr[2] === 'hidden') probs.push('with a menu open the page behind can still scroll (or stays locked after): ' + JSON.stringify(scr));
   await p.screenshot({path: `${out}/iphone-fixes.png`});
   console.log(probs.length ? 'UI IPHONE PROBLEMS\n' + probs.join('\n') : 'UI IPHONE OK');
   await b.close();

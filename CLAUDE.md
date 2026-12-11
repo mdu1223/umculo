@@ -152,6 +152,11 @@ mixes, and brings in music the user owns or has the right to download.
 - (4.7.1) A mix from the site asks again every 30 s while it plays (`ontimeupdate` → `mixKnown`, `it._known`) until it
   knows its song finder run and whether it's downloaded: started as a stream and downloaded with the finder later, it
   showed no songs and said "Streaming from the internet". `mixGet` matches the playing mix by `mixKey` (the video id).
+- (4.7.4) `lockTick` checks the lock screen's song on every tick (the song in the mix, else the song) and puts it right if
+  it differs; in the app it sends it again every 15 s. The app showed a song from the night before over a mix (11 Dec);
+  logged as `lock screen fixed`. It loads the mix's songs itself (`chapFor`): a mix picked up after the app reopened
+  showed only its name. A menu or the player over the page locks the page behind on phones
+  (`html:has(#sheet.open)`, `overscroll-behavior:contain`): iOS handed the menu's swipes to the page and it stuck.
 
 ## Signing in to YouTube (`ytsignin.py`, 4.5.0)
 - A cookies file from a computer browser signed in to YouTube (a page can't read another site's cookies, and a sign-in

@@ -173,6 +173,7 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
         info[MPMediaItemPropertyAlbumTitle] = b["album"] as? String ?? ""
         updateInfo()
         let art = b["art"] as? String ?? ""
+        if art.isEmpty { artURL = ""; info.removeValue(forKey: MPMediaItemPropertyArtwork); updateInfo(); return }  // no picture: not the last song's
         guard art != artURL, let base = web?.url, let url = URL(string: art, relativeTo: base)?.absoluteURL, !art.isEmpty else { return }
         artURL = art
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] all in   // the sign-in (the picture needs it)
