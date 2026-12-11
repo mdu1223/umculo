@@ -62,13 +62,15 @@
   window.__umcNote = what => { try { plog && plog('app', what); } catch (e) {} };
   // the lock screen: the page's metadata and buttons go to the app
   const handlers = {};
-  if (navigator.mediaSession) {
-    const ms = navigator.mediaSession;
-    Object.defineProperty(ms, 'metadata', {configurable: true, get() { return this.__meta || null; }, set(m) {
-      this.__meta = m; if (!m) return;
+  // on MediaSession's prototype, not the object: WebKit swaps navigator.mediaSession for a fresh copy when it tidies
+  // memory, and a hook on the object itself was lost with it (the lock screen kept its first song; 11 Dec)
+  if (navigator.mediaSession && window.MediaSession) {
+    let meta = null;
+    Object.defineProperty(MediaSession.prototype, 'metadata', {configurable: true, get() { return meta; }, set(m) {
+      meta = m || null; if (!m) return;
       post({cmd: 'meta', title: m.title || '', artist: m.artist || '', album: m.album || '', art: (m.artwork && m.artwork[0] && m.artwork[0].src) || ''}); }});
-    ms.setActionHandler = (a, f) => { if (f) handlers[a] = f; else delete handlers[a]; post({cmd: 'actions', list: Object.keys(handlers)}); };
-    ms.setPositionState = () => {};
+    MediaSession.prototype.setActionHandler = function (a, f) { if (f) handlers[a] = f; else delete handlers[a]; post({cmd: 'actions', list: Object.keys(handlers)}); };
+    MediaSession.prototype.setPositionState = function () {};
   }
   window.__umcAction = (a, detail) => { const f = handlers[a];
     try {

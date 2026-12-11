@@ -157,6 +157,10 @@ mixes, and brings in music the user owns or has the right to download.
   logged as `lock screen fixed`. It loads the mix's songs itself (`chapFor`): a mix picked up after the app reopened
   showed only its name. A menu or the player over the page locks the page behind on phones
   (`html:has(#sheet.open)`, `overscroll-behavior:contain`): iOS handed the menu's swipes to the page and it stuck.
+- (4.7.5) The app's lock-screen bridge hooks `MediaSession.prototype` (the page does it too, first thing in its script, so
+  app 0.2.1 gets it): WebKit swaps `navigator.mediaSession` for a fresh object when it tidies memory, and a hook on the
+  object itself was lost — the lock screen kept its first song (an earlier song, or the mix's name) however the mix
+  moved. `ui_appbridge` checks it. Found in the simulator app: `~/server/safari-test/apptest-meta.js`.
 
 ## Signing in to YouTube (`ytsignin.py`, 4.5.0)
 - A cookies file from a computer browser signed in to YouTube (a page can't read another site's cookies, and a sign-in
@@ -212,7 +216,7 @@ Screen tests:
   listening card, Home tile covers, the player fitting Safari's visible height, search top result, album titles).
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,
   `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`,
-  `ui_download`, `ui_mixsongs`, `ui_report`, `ui_hls` (all five after `v27_player.py`); `ui_mixes3` and `ui_signins` (args: a new admin's name and password) on a fresh server (no setup). `ui_mixretry` after `v27_player.py` (nightly PR #7). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
+  `ui_download`, `ui_mixsongs`, `ui_report`, `ui_hls` (all five after `v27_player.py`); `ui_mixes3` and `ui_signins` (args: a new admin's name and password) on a fresh server (no setup). `ui_mixretry` after `v27_player.py` (nightly PR #7). `ui_appbridge` (args: user, password; no setup). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
 - `ui_v06`–`ui_v23`, `ui_search`, `ui_shots`, `ui_movein` are from 2.x and out of date.
 - Run screen tests one after another, not while `run_api_tests.sh` runs: they share test ports.
 - In a Playwright helper that takes arguments, pass them through (`p.evaluate(f, arg)`); dropping them

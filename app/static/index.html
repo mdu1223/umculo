@@ -1077,6 +1077,33 @@ body.car-on{overflow:hidden}
 <div class="toast" id="toast"></div>
 
 <script>
+/* (4.7.5) the iPhone app (0.2+) plays through its own player and puts the page's lock-screen details (navigator.mediaSession)
+   on the lock screen. Its bridge (native-player.js) hooked the page's MediaSession object itself, but WebKit swaps that
+   object for a fresh one when it tidies memory, and the hook went with it: the lock screen kept the first song it was
+   given (an earlier song over a mix, or the mix's name however far you moved; 11 Dec). Hooked on MediaSession's
+   prototype here instead, which every copy shares; the app's lock-screen buttons come to these handlers. */
+(() => {
+  const h = window.webkit?.messageHandlers?.player;
+  if (!h || !window.__umcNative || !window.MediaSession || !navigator.mediaSession) return;
+  const post = m => { try { h.postMessage(m); } catch (e) {} };
+  const acts = {}; let meta = null;
+  for (const k of ["metadata", "setActionHandler", "setPositionState"]) try { delete navigator.mediaSession[k]; } catch (e) {}
+  Object.defineProperty(MediaSession.prototype, "metadata", {configurable: true, get() { return meta; }, set(m) {
+    meta = m || null; if (!m) return;
+    post({cmd: "meta", title: m.title || "", artist: m.artist || "", album: m.album || "", art: (m.artwork && m.artwork[0] && m.artwork[0].src) || ""}); }});
+  MediaSession.prototype.setActionHandler = function (a, f) { if (f) acts[a] = f; else delete acts[a]; post({cmd: "actions", list: Object.keys(acts)}); };
+  MediaSession.prototype.setPositionState = function () {};
+  window.__umcAction = (a, detail) => { const f = acts[a];
+    try {
+      if (f) return f({action: a, ...(detail || {})});
+      if (a === "nexttrack" && window.nextTrack) return nextTrack();
+      if (a === "previoustrack" && window.prevTrack) return prevTrack();
+      const p = document.getElementById("player"); if (!p) return;
+      if (a === "play") p.play(); else if (a === "pause") { p._userPause = true; p.pause(); }
+      else if (a === "seekto" && detail) p.currentTime = detail.seekTime;
+    } catch (e) {} };
+})();
+
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const norm = x => (x || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
