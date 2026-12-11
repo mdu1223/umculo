@@ -310,13 +310,21 @@ def find_entry(show, entry_id):
 # --------------------------------------------------------------------------- downloading
 def candidate_for(show, e, video=False):
     long = (e.get("duration") or 0) > core.CONFIG["mix_seconds"]
-    folder = core.mixtidy.show_name(show["title"] if show.get("podcast") else (show.get("author") or show["title"] or "Mixes"))
+    folder = core.mixtidy.show_name(show["title"] if show.get("podcast") else (maker(show, e) or show["title"] or "Mixes"))
     return {"source": "link", "exact": True, "score": 0, "quality": e.get("quality") or "Best available",
-            "tier": e.get("tier") or "unknown", "eta": "", "name": e["title"], "detail": show.get("author") or show["title"],
+            "tier": e.get("tier") or "unknown", "eta": "", "name": e["title"], "detail": maker(show, e) or show["title"],
             "duration": e.get("duration"), "podcast": bool(show.get("podcast")), "folder": folder,
             "filename": f"{e['date']} - {e['title']}" if (show.get("podcast") and e.get("date")) else "",
             "long": long, "video": bool(video), "page": e.get("page") or "", "sub_owner": show.get("sub_owner") or "",
             "ref": {"url": e.get("media") or e.get("page"), "direct": bool(e.get("media")), "format": e.get("format") or ""}}
+
+
+def maker(show, e):
+    """Who made this item of a playlist or channel: the channel, or the video's own channel when the list has no owner.
+    YouTube's own "Mix - …" radio lists have none: a mix kept from one was filed under the list's name, as its artist and
+    folder ("Mix - !Sooks Live at Spring Fiesta 2026 | Stay True Sounds" for every mix it brought in)."""
+    # (a video by several channels is "Dark Horse SA and 2 more" there: the first one)
+    return show.get("author") or re.sub(r"\s+and \d+ more$", "", ((e or {}).get("uploader") or "").strip())
 
 
 def target_for(show, e):
@@ -324,7 +332,7 @@ def target_for(show, e):
     title = e["title"]
     if not show.get("podcast") and " - " in title and not artist:
         artist, title = [x.strip() for x in title.split(" - ", 1)]
-    return core.make_target(artist or show["title"], title, "", e.get("duration") or 0,
+    return core.make_target(artist or maker(show, e) or show["title"], title, "", e.get("duration") or 0,
                             show["title"] if show.get("podcast") else "", e.get("cover") or show.get("cover") or "")
 
 
