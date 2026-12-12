@@ -3032,9 +3032,9 @@ async function openOffline() {
 }
 function offlineStart() {
   try { me = JSON.parse(localStorage.getItem("umc_me") || "null") || {user: {}}; } catch (e) { me = {user: {}}; }
+  if (window.__umcShell) offBackCheck();          // the app's copy of the page goes back to the server when it answers (also with nothing saved)
   if (!Object.keys(offStore().lists).length) return toast("No connection to your server, and nothing saved on this phone yet");
   toast("You're offline: playing what's saved on this phone"); openOffline();
-  if (window.__umcShell) offBackCheck();
 }
 // (4.8.0) songs saved before the app kept them itself (app 0.2 put them in the browser's cache, which it can't play
 // from): the app gets its own copy, once, then the browser's copy goes
@@ -3054,7 +3054,7 @@ async function offMigrate() {
 function offBackCheck() {
   clearTimeout(offBackCheck.t);
   offBackCheck.t = setTimeout(async () => {
-    try { const r = await fetch("/api/me", {cache: "no-store"}); if (r.ok && $("#player").paused) return location.replace(location.origin + "/"); } catch (e) {}
+    try { const r = await fetch("/api/me", {cache: "no-store"}); if ((r.ok || r.status === 401) && $("#player").paused) return location.replace(location.origin + "/"); } catch (e) {}
     offBackCheck();
   }, 20000);
 }
