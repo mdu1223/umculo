@@ -569,15 +569,27 @@ def stream(h, qs, video=False):
             return True
     if not video:
         core.mixget.note(h, "streamed from the site", rng, 0, time.time(), "proxying")
-    if video and not core.video.test_file():
-        d = core.mixget.get(page)
-        local = d.video_path if d and d.video_ready and d.video_path and os.path.exists(d.video_path) else core.mixget.saved_video(page)
-        if local:                                    # downloaded with the sound, or saved with the mix: from here
-            if d:
-                d.last_read = time.time()
-            return core.subsonic.serve_file(h, local, "video/mp4") or True
-    core.video.proxy(h, page, core.video.vfmt(core.video.quality(qs)) if video else AUDIO_FMT, "video/mp4" if video else None)
+    if video:
+        where = video_locate(page, qs)
+        if where[0] == "file":                       # downloaded with the sound, or saved with the mix: from here
+            return core.subsonic.serve_file(h, where[1], "video/mp4") or True
+        core.video.proxy(h, page, where[2], "video/mp4")
+        return True
+    core.video.proxy(h, page, AUDIO_FMT, None)
     return True
+
+
+def video_locate(page, qs=None):
+    """-> ("file", path) or ("site", page, format): where a mix page's video comes from (4.8.2: its HLS playlist too)."""
+    if core.video.test_file():
+        return "file", core.video.test_file()
+    d = core.mixget.get(page)
+    local = d.video_path if d and d.video_ready and d.video_path and os.path.exists(d.video_path) else core.mixget.saved_video(page)
+    if local:
+        if d:
+            d.last_read = time.time()
+        return "file", local
+    return "site", page, core.video.vfmt(core.video.quality(qs))
 
 
 def _warm(page):
@@ -607,6 +619,8 @@ def handle_get(h, path, qs):
         return stream(h, qs)
     if path == "/api/mixhls":                      # Safari and iPhones: the mix as HLS (4.6.0, hls.py)
         return core.hls.serve(h, qs)
+    if path == "/api/mixvideohls":                 # Safari and iPhones: a mix's video as HLS (4.8.2, hls.py)
+        return core.hls.serve_video(h, qs)
     if path == "/api/mixdj":
         try:
             return h.send_json(dj_page(qs)) or True

@@ -171,6 +171,55 @@ check(hls.apple_can("mp3,m4a,aac,flac,opus,ogg,wav") == "mp3,m4a,aac,flac,wav" a
 ROW["suffix"], ROW["path"] = "m4a", FRAG
 links.library_mix = lambda url, title: {}
 
+# 4c. (4.8.2) a mix's video: YouTube's picture is a fragmented MP4. Safari/iPhones played it as a file: black, hundreds of
+# cancelled requests, then the iPhone's media system reset and the mix's sound stopped (15 Dec). Now a playlist.
+import video
+VFRAG, VPLAIN = T + "/vfrag.mp4", T + "/vplain.mp4"
+for out, mov in ((VFRAG, ["-movflags", "+frag_keyframe+empty_moov+default_base_moof+dash+global_sidx", "-frag_duration", "10000000"]),
+                 (VPLAIN, ["-movflags", "+faststart"])):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10:duration=95", "-an",
+                    "-c:v", "libx264", "-g", "50", *mov, "-f", "mp4", out], check=True)
+WHERE = {"vid1": ("file", VFRAG), "vid2": ("file", VPLAIN)}
+def _locate(nd, q=None):
+    if nd not in WHERE:
+        raise LookupError("No video for this song")
+    return WHERE[nd]
+core.video = types.SimpleNamespace(QUALITIES=video.QUALITIES, locate=_locate, head=video.head, test_file=lambda: "x")
+h = H(); hls.serve_video(h, {"nd": ["vid1"], "q": ["720"]})
+body = h.wfile.getvalue().decode()
+vd = [float(x) for x in re.findall(r"#EXTINF:([\d.]+),", body)]
+check(h.status == 200 and h.sent.get("Content-Type") == "application/vnd.apple.mpegurl" and abs(sum(vd) - 95) < 0.6,
+      f"a mix's fragmented video: a playlist of the real length ({h.status}, {sum(vd):.2f} s)")
+check('URI="/api/video/vid1?q=720"' in body and "/api/video/vid1?q=720\n" in body, "its pieces come from the normal video address, at the quality asked")
+h = H(); hls.serve_video(h, {"nd": ["vid2"]})
+check(h.status == 302 and h.sent.get("Location") == "/api/video/vid2", f"a plain MP4 (a saved video): as it is ({h.status} {h.sent.get('Location')})")
+h = H(); hls.serve_video(h, {"nd": ["nope"]})
+check(h.status == 404, f"no video: 404 ({h.status})")
+h = H(); hls.serve_video(h, {"nd": ["vid1"], "q": ["9999"]})
+check(h.status == 200 and "q=9999" not in h.wfile.getvalue().decode(), "an unknown quality isn't passed on")
+_vl = mixfeed.video_locate
+mixfeed.video_locate = lambda page, qs=None: ("file", VFRAG)
+h = H(); hls.serve_video(h, {"u": [PAGE], "q": ["1080"]})
+body = h.wfile.getvalue().decode()
+check(h.status == 200 and "/api/mixvideo?u=https%3A%2F%2Fwww.youtube.com" in body and "q=1080" in body,
+      f"a mix page's video: pieces through /api/mixvideo ({h.status})")
+mixfeed.video_locate = _vl
+def _head_fails(where, n):
+    raise RuntimeError("HTTP Error 403: Forbidden")
+core.video.head = _head_fails
+h = H(); hls.serve_video(h, {"nd": ["vid1"]})
+check(h.status == 302 and h.sent.get("Location") == "/api/video/vid1", "the site refusing the start: the normal video (it says why)")
+# where a mix page's video comes from: saved / downloaded first, then the site
+core.video = types.SimpleNamespace(test_file=lambda: "", vfmt=video.vfmt, quality=lambda qs=None: "720")
+_mg = core.mixget
+core.mixget = types.SimpleNamespace(get=lambda page: None, saved_video=lambda page: VPLAIN)
+check(mixfeed.video_locate(PAGE) == ("file", VPLAIN), "a saved video: from the file")
+core.mixget = types.SimpleNamespace(get=lambda page: None, saved_video=lambda page: "")
+check(mixfeed.video_locate(PAGE)[:2] == ("site", PAGE), "none saved: from the site")
+core.mixget = _mg
+page_src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "index.html")).read()
+check("vidEl.src = HLS ? `/api/mixvideohls?" in page_src, "the player asks Safari / iPhones' videos as HLS")
+
 # 5. stream keys work on the mix addresses (Safari fetches the pieces itself)
 check(cast.KEY_PATHS.match("/api/mixhls") and cast.KEY_PATHS.match("/api/mixstream") and cast.KEY_PATHS.match("/api/ndstream/x"),
       "stream keys are accepted for /api/mixhls and /api/mixstream")

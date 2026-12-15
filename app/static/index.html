@@ -4327,7 +4327,10 @@ function vidSync(jump) {
     if (vidEl._for && it && vidEl._for !== qid(it) && !pip) { vidEl.removeAttribute("src"); vidEl.load(); vidEl._for = null; }   // another mix's: let go
     return; }
   if (vidEl._for !== qid(it)) { vidEl._for = qid(it); vidEl._retried = false; const q = vqParam();
-    vidEl.src = it.mix_url ? `/api/mixvideo?u=${encodeURIComponent(it.mix_url)}${q ? "&" + q : ""}` : `/api/video/${it.nd_id}${q ? "?" + q : ""}`; return; }
+    // (4.8.2) Safari / iPhones: as HLS (YouTube's picture is a fragmented MP4: as a file it stayed black and the iPhone's
+    // media system reset after a couple of minutes, taking the mix's sound with it)
+    vidEl.src = HLS ? `/api/mixvideohls?${it.mix_url ? "u=" + encodeURIComponent(it.mix_url) : "nd=" + encodeURIComponent(it.nd_id)}${q ? "&" + q : ""}`
+      : it.mix_url ? `/api/mixvideo?u=${encodeURIComponent(it.mix_url)}${q ? "&" + q : ""}` : `/api/video/${it.nd_id}${q ? "?" + q : ""}`; return; }
   if (vidEl.readyState < 1) return;
   vidEl.playbackRate = p.playbackRate || 1;
   // a music video can start earlier or later than the song: video time = song time + offset

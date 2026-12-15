@@ -213,13 +213,14 @@ def info(sid):
 
 
 # --------------------------------------------------------------------------- watching
-def serve(h, sid, q=None):
+def locate(sid, q=None):
+    """-> ("file", path) or ("site", page, format): where a song's video comes from (4.8.2: its HLS playlist too)."""
     row = song_row(sid)
     sv = sidecar(row["path"])
     if os.path.exists(sv):
-        return core.subsonic.serve_file(h, sv, "video/mp4")
+        return "file", sv
     if test_file():
-        return core.subsonic.serve_file(h, test_file(), "video/mp4")
+        return "file", test_file()
     if is_mix(row):
         page = page_for(row, search=True)
     else:
@@ -227,7 +228,25 @@ def serve(h, sid, q=None):
         page = k.get("page") if k.get("ok") else ""
     if not page:
         raise LookupError("No video for this song")
-    return proxy(h, page, vfmt(q or quality()), "video/mp4")
+    return "site", page, vfmt(q or quality())
+
+
+def serve(h, sid, q=None):
+    where = locate(sid, q)
+    if where[0] == "file":
+        return core.subsonic.serve_file(h, where[1], "video/mp4")
+    return proxy(h, where[1], where[2], "video/mp4")
+
+
+def head(where, n):
+    """The first n bytes of a video from locate() (or mixfeed.video_locate): the file's, or the site's through its link."""
+    if where[0] == "file":
+        with open(where[1], "rb") as fh:
+            return fh.read(n)
+    url, hdrs, _ct = direct(where[1], where[2])
+    rq = urllib.request.Request(url, headers={**(hdrs or {}), "Range": f"bytes=0-{n - 1}"})
+    with urllib.request.urlopen(rq, timeout=20) as r:
+        return r.read(n)
 
 
 def proxy(h, page, fmt, ctype=None):

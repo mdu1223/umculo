@@ -16,6 +16,12 @@ Anything that isn't a fragmented MP4 with an index (an MP3, a plain MP4) is simp
 
 GET /api/mixhls?u=<mix page>&t=&can=&dl=&k=     a mix
 GET /api/mixhls?nd=<song id>&can=&k=            a long song in the library
+GET /api/mixvideohls?nd=<song id>&q=  or  ?u=<mix page>&q=     a mix's video (4.8.2)
+
+(4.8.2) A mix's video streamed from YouTube is a fragmented MP4 too (its picture-only stream). Safari/iPhones played it
+as a file: a black picture and hundreds of cancelled requests in two minutes (255 on 15 Dec, 1084 in ten minutes on
+14 Dec), until the iPhone's media system reset and took the sound with it ("Cannot Complete Action", the mix skipped).
+Its playlist is made the same way; a saved video (a plain MP4) still goes as it is.
 """
 import os
 import struct
@@ -223,3 +229,41 @@ def serve(h, qs):
 def init(umculo):
     global core
     core = umculo
+
+
+def serve_video(h, qs):
+    """/api/mixvideohls: a mix's video as a playlist (Safari and iPhones), or a redirect to the normal video address when
+    it can't be made into one (a plain MP4, such as a saved video)."""
+    nd, u, q = ((qs.get(k) or [""])[0] for k in ("nd", "u", "q"))
+    q = q if q in core.video.QUALITIES else ""
+    try:
+        if nd:
+            where = core.video.locate(nd, q or None)
+            normal = f"/api/video/{urllib.parse.quote(nd)}" + ("?" + _q(q=q) if q else "")
+        else:
+            page = core.mixfeed.check_url(u)
+            where = core.mixfeed.video_locate(page, {"q": [q]})
+            normal = "/api/mixvideo?" + _q(u=page, q=q)
+    except (LookupError, ValueError) as ex:
+        return h.send_json({"error": str(ex)}, 404) or True
+    try:
+        text = playlist(core.video.head(where, HEAD), normal)
+    except Exception as ex:  # noqa: BLE001
+        core.log(f"hls: no video playlist ({str(ex)[:80]}), the normal video instead")
+        text = None
+    if not text:
+        h.send_response(302)
+        h.send_header("Location", normal)
+        h.send_header("Cache-Control", "no-store")
+        h.send_header("Content-Length", "0")
+        h.end_headers()
+        return True
+    core.log(f"hls: video playlist from the {'file' if where[0] == 'file' else 'site'} ({text.count('#EXTINF')} pieces)")
+    data = text.encode()
+    h.send_response(200)
+    h.send_header("Content-Type", "application/vnd.apple.mpegurl")
+    h.send_header("Content-Length", str(len(data)))
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers()
+    h.wfile.write(data)
+    return True
