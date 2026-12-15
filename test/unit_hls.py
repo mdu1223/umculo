@@ -153,6 +153,24 @@ h = H(); hls.serve(h, {"u": [PAGE], "t": ["A Mix"], "can": ["mp3,m4a"], "dl": ["
 check(h.status == 302 and h.sent["Location"].startswith("/api/mixstream?u=") and "dl=1" in h.sent["Location"] and "k=K" in h.sent["Location"],
       f"nothing to make a playlist from: the normal stream, with everything it was asked with ({h.sent.get('Location')})")
 
+# 4b. (4.8.1) newer iPhones say they play Opus; hour-long Opus mixes sent as they are stopped after 2-4 minutes (14 Dec).
+# /api/mixhls is only asked by Safari / iPhones: Opus and Ogg are left out of what it passes on, so the MP3 copy goes.
+ROW["suffix"], ROW["path"] = "opus", T + "/mix.opus"
+h = H(); hls.serve(h, {"nd": ["abc123"], "can": ["mp3,m4a,aac,flac,opus"], "k": ["K"]})
+loc = h.sent.get("Location", "")
+check(h.status == 302 and loc.startswith("/api/ndstream/abc123?") and "opus" not in loc and "can=mp3%2Cm4a%2Caac%2Cflac" in loc,
+      f"an Opus library mix on an iPhone that says it plays Opus: the converted copy, not the Opus file ({loc})")
+ASKED = []
+core.server.ready_copy = lambda u, sid, can: ASKED.append(can) or True
+links.library_mix = lambda url, title: {"nd_id": "abc123"}
+h = H(); hls.serve(h, {"u": [PAGE], "can": ["mp3,m4a,aac,opus,ogg"], "k": ["K"]})
+loc = h.sent.get("Location", "")
+check(h.status == 302 and ASKED and all("opus" not in c and "ogg" not in c for c in ASKED) and "opus" not in loc,
+      f"an Opus mix page in your library: its converted copy is asked for and sent ({ASKED}, {loc})")
+check(hls.apple_can("mp3,m4a,aac,flac,opus,ogg,wav") == "mp3,m4a,aac,flac,wav" and hls.apple_can("") == "", "only Opus and Ogg are left out")
+ROW["suffix"], ROW["path"] = "m4a", FRAG
+links.library_mix = lambda url, title: {}
+
 # 5. stream keys work on the mix addresses (Safari fetches the pieces itself)
 check(cast.KEY_PATHS.match("/api/mixhls") and cast.KEY_PATHS.match("/api/mixstream") and cast.KEY_PATHS.match("/api/ndstream/x"),
       "stream keys are accepted for /api/mixhls and /api/mixstream")

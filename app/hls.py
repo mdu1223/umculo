@@ -172,8 +172,20 @@ def nd_source(sid, can, key):
     return _read(r["path"]), f"/api/ndstream/{sid}?" + _q(can=can, k=key), "library"
 
 
+APPLE_NO = {"opus", "ogg"}
+
+
+def apple_can(can):
+    """(4.8.1) What a Safari / iPhone player plays as it is, for a mix. Only they ask /api/mixhls. Newer iPhones say they
+    play Opus, and short songs do, but hour-long Opus mixes sent as they are showed the wrong length (1:11:48 for 1:05:04)
+    and stopped after 2-4 minutes with "Cannot Complete Action" (14 Dec, three mixes in the iPhone app). They get the
+    MP3 copy instead (made ahead, with a length, seekable)."""
+    return ",".join(x for x in (can or "").split(",") if x and x.strip().lower() not in APPLE_NO)
+
+
 def serve(h, qs):
     """/api/mixhls: the playlist, or a redirect to the normal stream when there's nothing to make one from."""
+    qs = {**qs, "can": [apple_can((qs.get("can") or [""])[0])]}
     nd = (qs.get("nd") or [""])[0]
     can, key = (qs.get("can") or [""])[0], (qs.get("k") or [""])[0]
     try:

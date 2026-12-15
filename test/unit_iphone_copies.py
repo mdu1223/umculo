@@ -1,6 +1,7 @@
 """4.6.2 (iPhone test, 10 Dec): an iPhone can't play Opus (most of the library), and FLAC is above the streaming quality,
 so such songs were converted whole before their first sound (7-10 s, a long FLAC 14 s on the real iPhone). Copies are now made ahead, at the lowest priority: liked and
-most played first, songs only (not mixes), never while a mix downloads, and the cache clean-up keeps them.
+most played first, never while a mix downloads, and the cache clean-up keeps them. (4.8.1) Long Opus mixes too, after the
+songs: newer iPhones were sent hour-long Opus mixes as they are and stopped after 2-4 minutes (14 Dec).
 Usage: python3 test/unit_iphone_copies.py"""
 import os, sys, tempfile, time, types
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
@@ -21,16 +22,18 @@ def check(ok, what):
 def song(i, suffix, liked=0, played=0, dur=240):
     return {"id": f"s{i}", "mtime": 1000 + i, "suffix": suffix, "bitrate": 128, "duration": dur, "path": f"{T}/s{i}.{suffix}",
             "liked": liked, "played": played}
-ROWS = [song(1, "opus", liked=1), song(2, "opus", played=9), song(3, "mp3", played=50), song(4, "flac"), song(5, "opus")]
+ROWS = [song(6, "opus", played=99, dur=3900), song(1, "opus", liked=1), song(2, "opus", played=9), song(3, "mp3", played=50),
+        song(4, "flac"), song(5, "opus"), song(7, "m4a", played=5, dur=3600)]
 asked = []
 def q(sql, args=(), one=False):
     asked.append((sql, args))
-    return [r for r in ROWS if r["duration"] <= args[0]]
+    return sorted(ROWS, key=lambda r: r["duration"] > args[0])      # songs first, then long mixes (as the SQL orders them)
 server.db = types.SimpleNamespace(q=q)
 w = server.iphone_wanted()
-check([r["id"] for r, *_ in w] == ["s1", "s2", "s4", "s5"], f"what /api/ndstream converts (Opus, and FLAC above the streaming quality), in the order asked: {[r['id'] for r, *_ in w]}")
-check("ORDER BY liked > 0 DESC, played DESC" in asked[0][0] and asked[0][1] == (server.LONG_LIVE,), "liked first, then most played; songs only (not long mixes)")
-check([(k, f) for _r, k, f, _p in w] == [(160, "mp3"), (160, "mp3"), (320, "mp3"), (160, "mp3")], f"as /api/ndstream would send them (MP3: Opus at its bitrate + 32, FLAC at 320): {[(k, f) for _r, k, f, _p in w]}")
+check([r["id"] for r, *_ in w] == ["s1", "s2", "s4", "s5", "s6"], f"what /api/ndstream converts (Opus, and FLAC above the streaming quality), songs first, then the long Opus mix (not the M4A one): {[r['id'] for r, *_ in w]}")
+check("ORDER BY song.duration > ?, liked > 0 DESC, played DESC" in asked[0][0] and asked[0][1] == (server.LONG_LIVE,)
+      and "WHERE song.duration" not in asked[0][0], "songs before long mixes, liked first, then most played; long mixes included (4.8.1)")
+check([(k, f) for _r, k, f, _p in w] == [(160, "mp3"), (160, "mp3"), (320, "mp3"), (160, "mp3"), (160, "mp3")], f"as /api/ndstream would send them (MP3: Opus at its bitrate + 32, FLAC at 320): {[(k, f) for _r, k, f, _p in w]}")
 
 made, nice = [], []
 def fake_run(args, timeout=None, preexec_fn=None, **kw):
@@ -46,7 +49,7 @@ pause = server.iphone_round(limit=2)
 check(len(made) == 2 and pause < 600, f"two a round with limit 2 ({len(made)}), then a look again soon")
 check(all(nice), "made at the lowest priority")
 pause = server.iphone_round()
-check(len(made) == 4 and pause == 3600 and server.IPHONE["done"] is False, "the rest next round; then an hour")
+check(len(made) == 5 and pause == 3600 and server.IPHONE["done"] is False, "the rest next round; then an hour")
 server.iphone_round()
 check(server.IPHONE["done"], "all made: nothing to do")
 # the clean-up keeps them, even old and over the size limit; other converted copies still go
