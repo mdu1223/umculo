@@ -1192,14 +1192,15 @@ IPHONE = {"made": 0, "todo": 0, "done": False}
 
 
 def iphone_wanted():
-    """-> [(song row, kbps, out_fmt, cache path)] for library songs an iPhone would get converted, best first: songs,
-    then (4.8.1) long mixes. An Opus mix the iPhone had to have converted as it played had no length and couldn't be
-    skipped around in; a ready copy is sent with both (a 60-minute mix: about 70 MB, 2-3 minutes to make)."""
+    """-> [(song row, kbps, out_fmt, cache path)] for library songs an iPhone would get converted, best first: (4.8.3)
+    long mixes first, then songs. An Opus mix the iPhone had to have converted as it played had no length and couldn't be
+    skipped around in, and stopped (15 Dec: "Kat La Kat", made last, after ~1400 songs); a ready copy is sent with both
+    (a 60-minute mix: about 70 MB, 2-3 minutes to make). A song not converted yet only starts a few seconds later."""
     sq = core.subsonic.CFG["stream_quality"]
     fmt, want = ("raw", 0) if sq == "best" else ("mp3", int(sq))
     rows = db.q("""SELECT song.*, COALESCE(MAX(ann.starred), 0) AS liked, COALESCE(SUM(ann.plays), 0) AS played FROM song
                    LEFT JOIN ann ON ann.item = song.id GROUP BY song.id
-                   ORDER BY song.duration > ?, liked > 0 DESC, played DESC, song.mtime DESC""", (LONG_LIVE,)) or []
+                   ORDER BY song.duration > ? DESC, liked > 0 DESC, played DESC, song.mtime DESC""", (LONG_LIVE,)) or []
     out, seen = [], set()
     for r in rows:
         # whatever /api/ndstream would convert: Opus (not on iPhones), and FLAC too (above the streaming quality,

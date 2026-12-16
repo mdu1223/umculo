@@ -27,13 +27,13 @@ ROWS = [song(6, "opus", played=99, dur=3900), song(1, "opus", liked=1), song(2, 
 asked = []
 def q(sql, args=(), one=False):
     asked.append((sql, args))
-    return sorted(ROWS, key=lambda r: r["duration"] > args[0])      # songs first, then long mixes (as the SQL orders them)
+    return sorted(ROWS, key=lambda r: r["duration"] <= args[0])     # long mixes first, then songs (as the SQL orders them, 4.8.3)
 server.db = types.SimpleNamespace(q=q)
 w = server.iphone_wanted()
-check([r["id"] for r, *_ in w] == ["s1", "s2", "s4", "s5", "s6"], f"what /api/ndstream converts (Opus, and FLAC above the streaming quality), songs first, then the long Opus mix (not the M4A one): {[r['id'] for r, *_ in w]}")
-check("ORDER BY song.duration > ?, liked > 0 DESC, played DESC" in asked[0][0] and asked[0][1] == (server.LONG_LIVE,)
-      and "WHERE song.duration" not in asked[0][0], "songs before long mixes, liked first, then most played; long mixes included (4.8.1)")
-check([(k, f) for _r, k, f, _p in w] == [(160, "mp3"), (160, "mp3"), (320, "mp3"), (160, "mp3"), (160, "mp3")], f"as /api/ndstream would send them (MP3: Opus at its bitrate + 32, FLAC at 320): {[(k, f) for _r, k, f, _p in w]}")
+check([r["id"] for r, *_ in w] == ["s6", "s1", "s2", "s4", "s5"], f"what /api/ndstream converts (Opus, and FLAC above the streaming quality), the long Opus mix first (not the M4A one), then songs: {[r['id'] for r, *_ in w]}")
+check("ORDER BY song.duration > ? DESC, liked > 0 DESC, played DESC" in asked[0][0] and asked[0][1] == (server.LONG_LIVE,)
+      and "WHERE song.duration" not in asked[0][0], "long mixes before songs (4.8.3), liked first, then most played; long mixes included (4.8.1)")
+check([(k, f) for _r, k, f, _p in w] == [(160, "mp3"), (160, "mp3"), (160, "mp3"), (320, "mp3"), (160, "mp3")], f"as /api/ndstream would send them (MP3: Opus at its bitrate + 32, FLAC at 320): {[(k, f) for _r, k, f, _p in w]}")
 
 made, nice = [], []
 def fake_run(args, timeout=None, preexec_fn=None, **kw):
