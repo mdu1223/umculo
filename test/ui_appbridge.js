@@ -62,6 +62,15 @@ const path = require('path');
     if (r.audio) probs.push('app 0.3: "Save to phone" downloaded the song into the browser\'s cache instead of the app: ' + JSON.stringify(r));
     if (!(r.saved.includes('/api/ndstream/offsong1') && r.saved.includes('/api/ndcover/offalb1') && r.listed)) probs.push('app 0.3: the song and its cover weren\'t handed to the app: ' + JSON.stringify(r));
     if (!(r.dropped.includes('/api/ndstream/offsong1') && r.dropped.includes('/api/ndcover/offalb1'))) probs.push('app 0.3: removing from the phone didn\'t delete the app\'s files: ' + JSON.stringify(r));
+    // (nightly 12-12) the app's copy of the page, opened with no connection and nothing saved on the phone, still goes
+    // back to the server once it answers (it stayed on "nothing saved" until the app was closed)
+    const back = await p.evaluate(() => {
+      window.__umcShell = true; const was = localStorage.getItem('umc_off');
+      store.set('umc_off', {songs: {}, lists: {}}); clearTimeout(offBackCheck.t); offBackCheck.t = 0;
+      offlineStart(); const t = !!offBackCheck.t; clearTimeout(offBackCheck.t); delete window.__umcShell;
+      if (was) localStorage.setItem('umc_off', was); return t;
+    });
+    if (!back) probs.push("app 0.3: the offline page with nothing saved never goes back to the server");
     await ctx.close();
   }
   console.log(probs.length ? 'UI APPBRIDGE PROBLEMS\n' + probs.join('\n') : 'UI APPBRIDGE OK');
