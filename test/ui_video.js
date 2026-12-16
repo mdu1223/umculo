@@ -32,7 +32,8 @@ const { chromium, devices } = require('playwright');
   await p.evaluate(() => setSongVid(true)); await p.waitForTimeout(500);
   await p.waitForSelector('.vid-tg:has-text("Watch the video")', {timeout: 20000}).catch(() => probs.push('no video button on a song with music videos on'));
   let failed = 0;                                       // the first try at the video fails upstream: it tries again
-  await p.route(u => u.pathname === '/api/video/' + songId, r => { if (!failed++) return r.fulfill({status: 502, body: 'upstream'}); return r.continue(); });
+  // (4.8.2) an iPhone (this test's device) asks for the video as HLS first: /api/mixvideohls?nd=<song>
+  await p.route(u => u.pathname === '/api/video/' + songId || (u.pathname === '/api/mixvideohls' && u.searchParams.get('nd') === songId), r => { if (!failed++) return r.fulfill({status: 502, body: 'upstream'}); return r.continue(); });
   if (await p.$('.vid-tg:has-text("Watch the video")')) {
     await p.click('.vid-tg:has-text("Watch the video")');
     await p.evaluate(() => { $('#player').currentTime = 1; $('#player').play().catch(() => {}); }); await p.waitForTimeout(2500);
