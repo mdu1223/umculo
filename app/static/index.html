@@ -3411,7 +3411,7 @@ function playAt(fade) {
     p.src = srcFor(it);
     bindPlayer(it, saved);
   }
-  if (it.mix_url) { it._stuck = false; it._errAgain = false; mixWatch(it); mixKnown(it); }
+  if (it.mix_url) { it._stuck = false; it._errAgain = 0; mixWatch(it); mixKnown(it); }
   if (isLong(it)) setTimeout(() => { if (pq[pi] === it) chapFor(it); }, 1500);
   p.play().catch(() => {});
   $("#mini").classList.add("on"); miniFor(it); likeNowK = null; likeNowTick(it);
@@ -3567,10 +3567,11 @@ function bindPlayer(it, startAt) {
   p._endTimer && clearInterval(p._endTimer); p._endTimer = setInterval(() => { if (p._item !== it) return clearInterval(p._endTimer);
     if (p._endedFor !== it && atEnd()) setTimeout(endCheck, 900); }, 1000);
   p.onerror = () => { if (!p.src || p.src === location.href) return;
-    if (it.mix_url && !it._dl && !it._errAgain && p._item === it) {   // a mix from the site: the site refuses a link now and
-      it._errAgain = true; plog("error, trying again", `${srcKind(it)} "${it.title}" code ${p.error?.code || "?"}`);   // then: the same
-      const t = p.currentTime; $("#mini-s").textContent = "Trying again… " + it.artist;            // mix once more, not the next one
-      setTimeout(() => { if (pq[pi] !== it || p._item !== it) return; p._seekTo = t > 1 ? t : null; p.src = srcFor(it) + "&v=" + Date.now(); p.play().catch(() => {}); }, 2000);
+    const wait = [2000, 6000, 15000][it._errAgain || 0];   // a mix from the site: the site refuses a link now and then, at
+    if (it.mix_url && !it._dl && wait && p._item === it) {   // times for 10-20 s (nightly 10 Dec): the same mix again, a bit
+      it._errAgain = (it._errAgain || 0) + 1; plog("error, trying again", `${srcKind(it)} "${it.title}" code ${p.error?.code || "?"} (try ${it._errAgain + 1})`);   // later each time,
+      const t = p.currentTime; $("#mini-s").textContent = "Trying again… " + it.artist;            // not the next one
+      setTimeout(() => { if (pq[pi] !== it || p._item !== it) return; p._seekTo = t > 1 ? t : null; p.src = srcFor(it) + "&v=" + Date.now(); p.play().catch(() => {}); }, wait);
       return; }
     errRun++;
     plog("error", `${srcKind(it)} "${it.title}" code ${p.error?.code || "?"} ${(p.error?.message || "").slice(0, 80)}`); toast(errRun >= 3 ? "Several songs wouldn't play; stopped. Check the status page." : "Couldn't play " + it.title);
