@@ -225,6 +225,9 @@ Screen tests:
   its arguments. They need Playwright with Chromium.
 - `ui_mixes3` fails about one run in three (also on 4.6.0): its step 7 expects a Stop button within 6 s of
   "Download and play", but the fixture mix often finishes first. Rerun once before looking further.
+- `ui_video` (args: OUT BASE <id of "Deep Session 02"> mdu ndpass <id of "Ngud">): its first run on a fresh server fails
+  "not tried again after a failed first load (0)" (also on 4.8.0: the 6 s song moves on before its video is looked up);
+  delete the saved videos (`.video/` folders) and rerun. Since 4.8.2 its iPhone asks `/api/mixvideohls?nd=` first.
 - `ui_features` (after `v27_player.py`): data saver, share a moment and its link, car mode, newest mixes on the phone.
 - `ui_iphone` (after `v27_player.py`): findings of the iPhone simulator test (selectable tabs, readable hero line and
   listening card, Home tile covers, the player fitting Safari's visible height, search top result, album titles).
