@@ -546,7 +546,9 @@ def upgrade_later(m, need, did):
             old = src_path(did)
             got = quick_soulseek(m, need, CFG["stream_wait_s"] * 4, did)
             if got and old and old != got and os.path.exists(old):
-                os.remove(old)
+                retire(did, old)
+            if got and CFG["internet_kbps"]:
+                _deliver(did, got, CFG["internet_kbps"], False)   # (4.9.1) the copy a phone on mobile data gets, made now
         except Exception as e:  # noqa: BLE001
             log("better stream copy failed:", e)
         finally:
@@ -554,6 +556,29 @@ def upgrade_later(m, need, did):
     core.POOL.submit(go)
 
 
+def retire(did, old):
+    """(4.9.1) The better copy came in: the old one stops being the source (src_path) but stays a while, so a player in
+    the middle of it keeps getting the same bytes. A song upgraded from YouTube's AAC to a FLAC while it played went on
+    with another file's bytes: "Cannot Complete Action" on an iPhone and a skip half way through (17 Dec)."""
+    was = os.path.join(cache_dir(), "was." + os.path.basename(old)[4:])
+    os.replace(old, was)
+    if SENT.get(did, ("",))[0] == old:
+        SENT[did] = (was,) + tuple(SENT[did][1:])
+    t = threading.Timer(KEEP_PLAYING_S, lambda: os.path.exists(was) and os.remove(was))
+    t.daemon = True
+    t.start()
+    return was
+
+
+def playing_copy(did):
+    """The file this song was sent from in the last KEEP_PLAYING_S, while it's still there: a player's later range
+    requests for the same play get the same file, even if a better copy came in meanwhile."""
+    path, at = (SENT.get(did) or ("",))[0], SENT_AT.get(did, 0)
+    return path if path and time.time() - at < KEEP_PLAYING_S and os.path.exists(path) else ""
+
+
+KEEP_PLAYING_S = 20 * 60
+SENT_AT = {}                    # deezer id -> when its file was first sent (4.9.1)
 TRIED = {}
 FROM = {}                       # deezer id -> where the cached source came from
 SENT = {}                       # deezer id -> (path sent, note) for the web player's quality label
@@ -580,6 +605,7 @@ def deliver(did, max_kbps=0, raw=False):
     out = _deliver(did, src, max_kbps, raw)
     origin = "Your library" if src == local else FROM.get(did) or "Internet"
     SENT[did] = (out, origin if out == src else f"{origin}, converted from {core.file_quality(src)[1].replace(' ?', '').strip()}")
+    SENT_AT[did] = time.time()
     return out
 
 

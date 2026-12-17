@@ -74,7 +74,7 @@ import mixtidy  # noqa: E402
 import likes  # noqa: E402
 
 # --------------------------------------------------------------------------- config
-VERSION = "4.9.0"
+VERSION = "4.9.1"
 E = os.environ.get
 CONFIG = {
     "port": int(E("PORT", "8095")),
@@ -609,6 +609,14 @@ class QuietLog:
 
 YDL_READY = threading.Event()
 YDL_LOAD = threading.Lock()
+
+
+def internet_cap():
+    """(4.9.1) The web player's internet songs over the internet: at most the internet streaming limit (kbps), 0 at home."""
+    try:
+        return int(subsonic.CFG.get("internet_kbps") or 0) if server.network() == "internet" else 0
+    except Exception:  # noqa: BLE001
+        return 0
 
 
 def _ydl(opts=None):
@@ -2566,7 +2574,7 @@ class Handler(BaseHTTPRequestHandler):
                 kind, sid = u.path.split("/")[-2:]
                 who = users.current() or users.admin_user() or users.OPEN
                 if kind == "d":
-                    POOL.submit(subsonic.deliver, sid)
+                    POOL.submit(subsonic.deliver, sid, internet_cap())
                 elif builtin():
                     POOL.submit(server.warm, who, sid, subsonic.CFG["stream_quality"], qs.get("can", [""])[0], server.network())
                 return self.send_json({"ok": True})
@@ -2577,7 +2585,11 @@ class Handler(BaseHTTPRequestHandler):
             if u.path.startswith("/api/stream/"):             # full song from the internet, for this page
                 did = u.path.rsplit("/", 1)[-1]
                 t0, cached = time.time(), bool(subsonic.src_path(did))
-                path = subsonic.deliver(did)
+                rng = self.headers.get("Range") or ""
+                # (4.9.1) the rest of a play: the same file it started with; over the internet: the internet limit, as for
+                # library songs (a phone on mobile data was sent a 1 Mbps FLAC, stalled and skipped, 17 Dec)
+                path = (rng.startswith("bytes=") and not rng.startswith("bytes=0-") and subsonic.playing_copy(did)) \
+                    or subsonic.deliver(did, internet_cap())
                 if not self.headers.get("Range", "").startswith("bytes=") or self.headers.get("Range") == "bytes=0-":
                     subsonic.note_internet(did, t0, cached, "Umculo web", path)
                 return subsonic.serve_file(self, path)
