@@ -3,27 +3,65 @@
   meta_podcasts/DysFonik - Videos/x.opus   ->  meta_podcasts/DysFonik/x.opus     album "DysFonik"
   meta_podcasts/Aquatone ... 048.opus      ->  meta_podcasts/Dark Horse SA/...   (loose: the channel, from the artist tag)
   a second copy of the same mix            ->  meta_podcasts/.duplicates/<show>/  (hidden from the library; delete when you like)
+  meta_podcasts/Mix - <a radio list>/x.m4a ->  meta_podcasts/<the video's channel>/x.m4a   (4.9.0: YouTube's "Mix - …"
+                                               radio lists have no owner; each video names its own channel)
+
+Moved songs keep their likes, plays and listening history (4.9.0: song ids come from the path).
 
 Runs after each library scan, so new downloads stay tidy too.
 GET  /api/mixes/tidy   -> the plan, nothing changed      (admin)
 POST /api/mixes/tidy   -> do it, then rescan             (admin)
 """
+import json
 import os
 import re
 import shutil
 import threading
+import time
 
 core = None
 LOCK = threading.Lock()
 SUFFIX = re.compile(r"\s*[-–|:]\s*(videos|shorts|uploads|releases|live|topic|streams?|podcast)\s*$", re.I)
 AUDIO = {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "aiff", "wma", "alac"}
 LOOSE = "More mixes"
+RADIO = re.compile(r"^Mix - ", re.I)     # a folder named after a YouTube radio list ("Mix - <the video it started from>")
+CHANNELS = {}                            # page -> its channel ("" = looked, none), kept in mixchannels.json
 
 
 def show_name(name):
     """'DysFonik - Videos' -> 'DysFonik'; 'Dark Horse SA, Oscar Mbo' -> 'Dark Horse SA' (the channel comes first)."""
     n = SUFFIX.sub("", (name or "").split(",")[0]).strip(" .-_")
     return re.sub(r'[\\/:*?"<>|]+', " ", n).strip() or LOOSE
+
+
+def channels_file():
+    return os.path.join(core.CONFIG["config"], "mixchannels.json")
+
+
+def channel_of(path):
+    """(4.9.0) The YouTube channel of a mix file from a radio list, from the page it was downloaded from
+    (video.SRC, mixsources.json), looked up once and kept. "" when unknown."""
+    page = ((core.video.SRC.get(path) or {}).get("page") or "") if getattr(core, "video", None) else ""
+    if not page.startswith("http"):
+        return ""
+    if not CHANNELS and os.path.exists(channels_file()):
+        try:
+            CHANNELS.update(json.load(open(channels_file())))
+        except (OSError, ValueError):
+            pass
+    if page not in CHANNELS:
+        try:
+            with core._ydl({"skip_download": True, "extract_flat": False}) as y:
+                info = y.extract_info(page, download=False) or {}
+            CHANNELS[page] = (info.get("channel") or info.get("uploader") or "").strip()
+        except Exception as ex:  # noqa: BLE001
+            core.log("tidy mixes: no channel for", page, str(ex)[:80])
+            return ""                                    # not remembered: tried again after the next scan
+        try:
+            core._save_json("mixchannels.json", CHANNELS)
+        except Exception:  # noqa: BLE001
+            pass
+    return CHANNELS.get(page) or ""
 
 
 def tags_of(path):
@@ -91,6 +129,10 @@ def plan():
             tg, length, br = tags_of(p)
             top = rel.split(os.sep)[0] if rel != "." else ""
             show = show_name(top) if top else show_name(tg.get("artist") or "")
+            if top and RADIO.match(top):                 # a radio list's folder: the video's own channel instead
+                ch = channel_of(p)
+                if ch:
+                    show, top = show_name(ch), ""
             files.append({"path": p, "name": n, "top": top, "show": show, "tags": tg, "length": length, "br": br,
                           "size": os.path.getsize(p)})
     for f in files:                                              # an existing folder's spelling wins
@@ -157,7 +199,7 @@ def apply(p=None):
         for d, _dirs, _names in sorted(os.walk(root), key=lambda x: -len(x[0])):     # empty old folders go
             if d != root and not os.path.basename(d).startswith(".") and not os.listdir(d):
                 os.rmdir(d)
-        for fn in (core.links.moved_files, core.video.moved):     # found tracklists and saved videos follow the files
+        for fn in (core.links.moved_files, core.video.moved, core.musicdb.carry_moved):   # tracklists, videos, likes follow
             try:
                 fn(moved)
             except Exception as ex:  # noqa: BLE001

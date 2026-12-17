@@ -95,6 +95,25 @@ def x(sql, args=()):
         DB.commit()
 
 
+def carry_moved(moved):
+    """(4.9.0) Tidy mixes moved some files: their likes, plays, listening history and playlist places follow them.
+    A song's id comes from its library and its path, so a moved file came back as a new song with none of them."""
+    n = 0
+    for old, new in (moved or {}).items():
+        r = q("SELECT song.id, song.lib, library.path AS root FROM song JOIN library ON library.id = song.lib WHERE song.path=?",
+              (old,), one=True)
+        if not r or not os.path.abspath(new).startswith(os.path.abspath(r["root"]).rstrip("/") + "/"):
+            continue                                     # not in the library, or moved out of it (set aside)
+        new_id = h("song", r["lib"], os.path.relpath(new, r["root"]))
+        with LOCK:
+            for sql in ("UPDATE OR IGNORE ann SET item=? WHERE item=?", "UPDATE listen SET song=? WHERE song=?"):
+                DB.execute(sql, (new_id, r["id"]))
+            DB.execute("UPDATE plsong SET song=?, path=? WHERE song=?", (new_id, new, r["id"]))
+            DB.commit()
+        n += 1
+    return n
+
+
 # --------------------------------------------------------------------------- libraries
 def ensure_libraries():
     """Main folder plus one per person (separate households)."""

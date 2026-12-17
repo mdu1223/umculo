@@ -9,6 +9,19 @@ struct WebShell: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    /// The kept page with `window.__umcShell` set, the script right after its doctype (0.3.1). Before the doctype the
+    /// page opened in quirks mode (`document.compatMode` "BackCompat"), laid out like an old browser.
+    static func marked(_ page: String) -> String {
+        let tag = "<script>window.__umcShell = true</script>"
+        let look = page.startIndex..<page.index(page.startIndex, offsetBy: min(200, page.count))
+        if let r = page.range(of: "<!doctype", options: .caseInsensitive, range: look),
+           let end = page[r.upperBound...].firstIndex(of: ">") {
+            let cut = page.index(after: end)
+            return String(page[..<cut]) + tag + String(page[cut...])
+        }
+        return tag + page
+    }
+
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
@@ -97,7 +110,9 @@ struct WebShell: UIViewRepresentable {
                 NSURLErrorInternationalRoamingOff, NSURLErrorSecureConnectionFailed].contains(ne.code)
             if offline, let page = try? String(contentsOf: OfflineStore.shared.shellURL) {
                 NSLog("UMCOFFLINE no connection (%d): the page from this phone", ne.code)
-                w.loadHTMLString("<script>window.__umcShell = true</script>" + page, baseURL: parent.url)
+                // 0.3.1: the marker goes after the page's doctype: anything before it put the page in quirks
+                // (old-browser) mode, laid out differently (nightly review, issue #18)
+                w.loadHTMLString(WebShell.marked(page), baseURL: parent.url)
                 return
             }
             let html = "<meta name=viewport content='width=device-width'><body style='font:17px -apple-system;padding:40px 24px;text-align:center'>"

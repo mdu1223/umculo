@@ -1217,9 +1217,27 @@ def iphone_wanted():
     return out
 
 
+IPHONE_GB = float(os.environ.get("IPHONE_COPIES_GB") or 20)
+
+
+def within_cap(wanted, gb=None):
+    """(4.9.0) The iPhone copies kept, best first, up to IPHONE_COPIES_GB (20 GB): long mixes first, then liked and most
+    played songs. Since 4.8.1 they include long mixes, and nothing limited them (nightly review, issues #16 and #20).
+    A copy past the limit is no longer kept for good: the ordinary clean-up (3 GB, 30 days) takes it like any other."""
+    cap, used, out = (IPHONE_GB if gb is None else gb) * 1e9, 0, []
+    for w in wanted:
+        r, kbps, _fmt, final = w
+        size = os.path.getsize(final) if os.path.exists(final) else (r["duration"] or 0) * kbps * 125
+        if used + size > cap:
+            break
+        used += size
+        out.append(w)
+    return out
+
+
 def iphone_round(limit=40):
     """Make up to `limit` iPhone copies. -> seconds until the next round."""
-    wanted = iphone_wanted()
+    wanted = within_cap(iphone_wanted())
     IPHONE_KEEP.clear()
     IPHONE_KEEP.update(w[3] for w in wanted)
     todo = [w for w in wanted if not os.path.exists(w[3])]

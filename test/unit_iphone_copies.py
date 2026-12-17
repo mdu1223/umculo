@@ -61,5 +61,20 @@ for p in [other] + [w_[3] for w_ in w]:
 server.prune_cache(max_mb=0)
 check(all(os.path.exists(w_[3]) for w_ in w), "the clean-up keeps the iPhone copies")
 check(not os.path.exists(other), "other old converted copies still go")
+# (4.9.0) a limit: copies past IPHONE_COPIES_GB aren't kept for good (best first: the long mix, then liked, then played)
+w = server.iphone_wanted()
+for w_ in w:                                                   # sizes from the lengths (no copies made yet)
+    if os.path.exists(w_[3]): os.remove(w_[3])
+mix_bytes = 3900 * 160 * 125
+check(len(server.within_cap(w, gb=1)) == 5, "everything fits in 1 GB")
+check([r["id"] for r, *_ in server.within_cap(w, gb=(mix_bytes + 10) / 1e9)] == ["s6"], "a limit the size of the mix keeps only the mix")
+check(server.within_cap(w, gb=0) == [], "a limit of 0 keeps none")
+for w_ in w:
+    open(w_[3], "wb").write(b"mp3")
+server.IPHONE_GB = 0
+server.iphone_round()
+check(not server.IPHONE_KEEP, "with the limit reached nothing is kept for good")
+server.prune_cache(max_mb=0)
+check(not any(os.path.exists(w_[3]) for w_ in w), "so the ordinary clean-up can take them")
 print(f"{n - len(bad)}/{n} checks passed")
 sys.exit(1 if bad else 0)

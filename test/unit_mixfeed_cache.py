@@ -53,5 +53,25 @@ core.links.LOCK.release()
 check(got, "the feed answers while the song finder holds its lock (within 2 s)")
 th.join(2)
 check(got and got[0]["shelves"][0]["items"][0]["have"], "a mix the song finder has still shows as yours")
+# (4.9.0) after a restart a fresh feed is built for everyone who had one, before anyone opens Mixes
+asked = []
+_refresh = mixfeed.refresh
+mixfeed.refresh = lambda user_id, u: asked.append((user_id, u.get("username")))
+_users, _video = core.users, getattr(core, "video", None)
+mixfeed.CACHE.clear()
+mixfeed.CACHE.update({"u1": {"at": 0, "shelves": [{"title": "x"}], "building": False},
+                      "gone": {"at": 0, "shelves": [{"title": "y"}], "building": False},
+                      "u2": {"at": 0, "shelves": [], "building": False}})
+core.users = types.SimpleNamespace(USERS={"mdu": {"id": "u1", "username": "mdu"}, "kid": {"id": "u2", "username": "kid"}},
+                                   LOCAL=_users.LOCAL if hasattr(_users, "LOCAL") else threading.local(), current=lambda: None)
+core.video = types.SimpleNamespace(test_file=lambda: "")
+check(mixfeed.warm_after_start(wait=0) == ["u1"] and asked == [("u1", "mdu")],
+      f"a fresh feed is started for the person who had one (not for someone gone, nor one with none): {asked}")
+asked.clear(); core.video = types.SimpleNamespace(test_file=lambda: "x")
+check(mixfeed.warm_after_start(wait=0) == [] and not asked, "not in tests")
+check(mixfeed.WARM_AFTER >= 60, "it waits until start-up's own work is done")
+core.users, mixfeed.refresh = _users, _refresh
+if _video is not None:
+    core.video = _video
 print(f"{n - len(bad)}/{n} checks passed")
 sys.exit(1 if bad else 0)

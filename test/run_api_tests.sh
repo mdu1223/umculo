@@ -35,6 +35,9 @@ if python3 test/unit_features470.py >/dev/null 2>&1; then echo "PASS features470
 if python3 test/unit_kept_once.py >/dev/null 2>&1; then echo "PASS kept-once"; else echo "FAIL kept-once"; python3 test/unit_kept_once.py | tail -8; FAIL=1; fi
 if python3 test/unit_clientlog.py >/dev/null 2>&1; then echo "PASS clientlog"; else echo "FAIL clientlog"; python3 test/unit_clientlog.py | tail -8; FAIL=1; fi
 if python3 test/unit_song_cover.py >/dev/null 2>&1; then echo "PASS song-cover"; else echo "FAIL song-cover"; python3 test/unit_song_cover.py | tail -8; FAIL=1; fi
+if python3 test/unit_ios_shell.py >/dev/null 2>&1; then echo "PASS ios-shell"; else echo "FAIL ios-shell"; python3 test/unit_ios_shell.py | tail -8; FAIL=1; fi
+if python3 test/unit_mixtidy_radio.py >/dev/null 2>&1; then echo "PASS mixtidy-radio"; else echo "FAIL mixtidy-radio"; python3 test/unit_mixtidy_radio.py | tail -8; FAIL=1; fi
+if python3 test/unit_stream_start.py >/dev/null 2>&1; then echo "PASS stream-start"; else echo "FAIL stream-start"; python3 test/unit_stream_start.py | tail -8; FAIL=1; fi
 if timeout 200 python3 test/unit_hls.py >/dev/null 2>&1; then echo "PASS hls"; else echo "FAIL hls"; timeout 200 python3 test/unit_hls.py | tail -8; FAIL=1; fi
 if python3 test/unit_like_mix_song.py >/dev/null 2>&1; then echo "PASS like-mix-song"; else echo "FAIL like-mix-song"; python3 test/unit_like_mix_song.py | tail -8; FAIL=1; fi
 if python3 test/unit_ytsignin.py >/dev/null 2>&1; then echo "PASS ytsignin"; else echo "FAIL ytsignin"; python3 test/unit_ytsignin.py | tail -8; FAIL=1; fi

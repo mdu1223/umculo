@@ -660,3 +660,26 @@ def init(umculo):
     for k, v in (core._load_json("mixfeed_cache.json", {}) or {}).items():
         if isinstance(v, dict) and isinstance(v.get("shelves"), list):
             CACHE[k] = {"at": min(float(v.get("at") or 0), time.time() - FRESH - 1), "shelves": v["shelves"], "building": False}
+    threading.Thread(target=warm_after_start, daemon=True).start()
+
+
+WARM_AFTER = 120
+
+
+def warm_after_start(wait=None):
+    """(4.9.0) A fresh feed for everyone who had one, built in the background after a restart or an update, so the first
+    visit to Mixes has it (the nightly check's first computer visit took 36-42 s, with the saved feed and "Updating").
+    -> the ids it started."""
+    time.sleep(WARM_AFTER if wait is None else wait)
+    if getattr(core, "video", None) and core.video.test_file():
+        return []                                    # tests: no outside lookups behind their back
+    started = []
+    with LOCK:
+        ids = [k for k, v in CACHE.items() if v.get("shelves")]
+    people = {u.get("id"): u for u in list(core.users.USERS.values()) if isinstance(u, dict)}
+    for user_id in ids:
+        u = people.get(user_id)
+        if u:
+            refresh(user_id, u)
+            started.append(user_id)
+    return started

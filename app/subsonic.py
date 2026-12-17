@@ -454,6 +454,25 @@ def quick_soulseek(m, need, wait_s, did):
     return None
 
 
+STREAM_FMT = "bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio/best"
+
+
+def plain_mp4(path):
+    """YouTube's M4A is a fragmented MP4: an iPhone shows it twice as long (5 Dec). Rewritten as a plain MP4 (the
+    sound copied, not converted: a fraction of a second). -> the plain file, or the original if that fails."""
+    if path.rsplit(".", 1)[-1].lower() not in ("m4a", "mp4"):
+        return path
+    out = path.rsplit(".", 1)[0] + ".plain.m4a"
+    try:
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", path, "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart",
+                        "-f", "mp4", out], check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.replace(out, path)
+    except Exception:  # noqa: BLE001
+        if os.path.exists(out):
+            os.remove(out)
+    return path
+
+
 def fetch_youtube(m, did):
     url = find_stream(m)
     if not url:
@@ -462,14 +481,15 @@ def fetch_youtube(m, did):
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
     try:
-        # Opus (~160 kbps) sounds better than YouTube's 128 kbps AAC; it's converted for players below.
-        with core._ydl({"skip_download": False, "format": "bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio/best",
-                        "outtmpl": os.path.join(tmp, "a.%(ext)s")}) as y:
+        # (4.9.0) AAC (M4A) first: every player, iPhones too, plays it as it is. The Opus copy taken before had to be
+        # converted whole to MP3 before the first sound: 7.5 of the ~18-21 s an internet song took to start (17 Dec).
+        # A better copy still comes from Soulseek in the background for next time.
+        with core._ydl({"skip_download": False, "format": STREAM_FMT, "outtmpl": os.path.join(tmp, "a.%(ext)s")}) as y:
             y.download([url])
         files = [os.path.join(tmp, f) for f in os.listdir(tmp) if not f.endswith(".part")]
         if not files:
             raise RuntimeError("stream download produced nothing")
-        src = max(files, key=os.path.getsize)
+        src = plain_mp4(max(files, key=os.path.getsize))
         out = os.path.join(cache_dir(), f"src.{did}.{src.rsplit('.', 1)[-1].lower()}")
         os.replace(src, out)
         FROM[did] = "YouTube/SoundCloud"
