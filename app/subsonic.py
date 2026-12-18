@@ -559,26 +559,41 @@ def upgrade_later(m, need, did):
 def retire(did, old):
     """(4.9.1) The better copy came in: the old one stops being the source (src_path) but stays a while, so a player in
     the middle of it keeps getting the same bytes. A song upgraded from YouTube's AAC to a FLAC while it played went on
-    with another file's bytes: "Cannot Complete Action" on an iPhone and a skip half way through (17 Dec)."""
+    with another file's bytes: "Cannot Complete Action" on an iPhone and a skip half way through (17 Dec).
+    (nightly 12-18) An MP3 made from the old copy is set aside too: the upgrade makes its new MP3 under the same name,
+    and ffmpeg rewrote the file a player was in the middle of."""
     was = os.path.join(cache_dir(), "was." + os.path.basename(old)[4:])
     os.replace(old, was)
-    if SENT.get(did, ("",))[0] == old:
-        SENT[did] = (was,) + tuple(SENT[did][1:])
-    t = threading.Timer(KEEP_PLAYING_S, lambda: os.path.exists(was) and os.remove(was))
+    keep = {old: was}
+    for key, (path, at) in list(PLAYING.items()):
+        if key[0] != did:
+            continue
+        if path not in keep and os.path.basename(path).startswith("v") and os.path.dirname(path) == cache_dir() \
+                and os.path.exists(path):
+            keep[path] = os.path.join(cache_dir(), "was." + os.path.basename(path))
+            os.replace(path, keep[path])
+        if path in keep:
+            PLAYING[key] = (keep[path], at)
+    if SENT.get(did, ("",))[0] in keep:
+        SENT[did] = (keep[SENT[did][0]],) + tuple(SENT[did][1:])
+    keep = list(keep.values())
+    t = threading.Timer(KEEP_PLAYING_S, lambda: [os.remove(f) for f in keep if os.path.exists(f)])
     t.daemon = True
     t.start()
     return was
 
 
-def playing_copy(did):
+def playing_copy(did, max_kbps=0):
     """The file this song was sent from in the last KEEP_PLAYING_S, while it's still there: a player's later range
-    requests for the same play get the same file, even if a better copy came in meanwhile."""
-    path, at = (SENT.get(did) or ("",))[0], SENT_AT.get(did, 0)
+    requests for the same play get the same file, even if a better copy came in meanwhile.
+    (nightly 12-18) Per limit: a phone on mobile data (an MP3 at the limit) and a computer at home (the file as it is)
+    playing the same song each keep their own file; one key for both sent one player's ranges from the other's file."""
+    path, at = PLAYING.get((did, max_kbps)) or ("", 0)
     return path if path and time.time() - at < KEEP_PLAYING_S and os.path.exists(path) else ""
 
 
 KEEP_PLAYING_S = 20 * 60
-SENT_AT = {}                    # deezer id -> when its file was first sent (4.9.1)
+PLAYING = {}                    # (deezer id, kbps limit) -> (path sent, when) (4.9.1; per limit since nightly 12-18)
 TRIED = {}
 FROM = {}                       # deezer id -> where the cached source came from
 SENT = {}                       # deezer id -> (path sent, note) for the web player's quality label
@@ -605,7 +620,7 @@ def deliver(did, max_kbps=0, raw=False):
     out = _deliver(did, src, max_kbps, raw)
     origin = "Your library" if src == local else FROM.get(did) or "Internet"
     SENT[did] = (out, origin if out == src else f"{origin}, converted from {core.file_quality(src)[1].replace(' ?', '').strip()}")
-    SENT_AT[did] = time.time()
+    PLAYING[(did, max_kbps)] = (out, time.time())
     return out
 
 
@@ -634,10 +649,16 @@ def _deliver(did, src, max_kbps, raw):
     out = os.path.join(cache_dir(), f"v{kbps}.{did}.mp3")
     if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(src):
         return out
+    # (nightly 12-18) made under another name and moved into place when whole: a second request meanwhile (the warm-up
+    # and the play itself) saw the half-made MP3 as ready and sent it, and a second ffmpeg rewrote it under a player
+    tmp = f"{out}.{threading.get_ident()}.part.mp3"
     p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a",
-                        f"{kbps}k", out], capture_output=True, timeout=600)
+                        f"{kbps}k", tmp], capture_output=True, timeout=600)
     if p.returncode != 0:
+        if os.path.exists(tmp):
+            os.remove(tmp)
         raise RuntimeError("couldn't prepare the stream: " + p.stderr.decode()[-200:])
+    os.replace(tmp, out)
     return out
 
 

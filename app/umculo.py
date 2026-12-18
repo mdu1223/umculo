@@ -2588,8 +2588,9 @@ class Handler(BaseHTTPRequestHandler):
                 rng = self.headers.get("Range") or ""
                 # (4.9.1) the rest of a play: the same file it started with; over the internet: the internet limit, as for
                 # library songs (a phone on mobile data was sent a 1 Mbps FLAC, stalled and skipped, 17 Dec)
-                path = (rng.startswith("bytes=") and not rng.startswith("bytes=0-") and subsonic.playing_copy(did)) \
-                    or subsonic.deliver(did, internet_cap())
+                cap = internet_cap()
+                path = (rng.startswith("bytes=") and not rng.startswith("bytes=0-") and subsonic.playing_copy(did, cap)) \
+                    or subsonic.deliver(did, cap)
                 if not self.headers.get("Range", "").startswith("bytes=") or self.headers.get("Range") == "bytes=0-":
                     subsonic.note_internet(did, t0, cached, "Umculo web", path)
                 return subsonic.serve_file(self, path)
