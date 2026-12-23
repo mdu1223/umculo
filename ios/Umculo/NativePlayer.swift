@@ -178,7 +178,8 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
     }
 
     static func isConnection(_ e: Error?) -> Bool {
-        let codes = [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
+        // (the first two: the server or the way to it is away for a moment, a 502/503 from it or from Cloudflare)
+        let codes = [NSURLErrorResourceUnavailable, NSURLErrorBadServerResponse, NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
                      NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed]
         return chain(e).contains { $0.0 == NSURLErrorDomain && codes.contains($0.1) }
     }

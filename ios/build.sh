@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Umculo for iPhone on the test Mac (Xcode 14.2): a simulator build to test, and an unsigned .ipa that AltStore or
+# Build Umculo for iPhone (GitHub does it when ios/ changes: .github/workflows/app.yml; or any Mac with Xcode): a simulator build to test, and an unsigned .ipa that AltStore or
 # Sideloadly signs with your Apple ID when it installs it. Usage: bash build.sh   (in this folder)
 set -euo pipefail
 cd "$(dirname "$0")"

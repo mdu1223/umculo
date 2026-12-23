@@ -242,6 +242,9 @@ Screen tests:
   without saying so, and pause anything started for a test.
 
 ## Testing on a real iPhone browser (home server)
+- The iPhone app (`ios/`) is built and tried on GitHub's Mac whenever `ios/` changes (`.github/workflows/app.yml`): `ios/test/sim.py`
+  runs it in a simulator against a server that misbehaves on purpose (dropped connections, no server at all, a page closed
+  by iOS). The unsigned `Umculo.ipa` is the run's artifact (`gh run download <id>`); AltServer signs it when it installs it.
 - iPhone 14 simulator (iOS 16.2 Safari) on the test Mac; kit in `~/server/safari-test/iphone.py` (WebDriver, screenshots,
   the owner's account through `keyproxy.py` and the access key, never a password).
 - Its limits: the first sound after Safari starts takes 40-60 s (the Mac has no sound device); WebDriver's tab closes when

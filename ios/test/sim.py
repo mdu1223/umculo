@@ -8,8 +8,7 @@ BID, PORT, PROBE = "home.umculo.app", 8099, 8098
 SECS, RATE = 70, 16000
 WAV = b"RIFF" + struct.pack("<I", 36 + SECS * RATE * 2) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, RATE, RATE * 2, 2, 16) \
     + b"data" + struct.pack("<I", SECS * RATE * 2) + b"".join(struct.pack("<h", int(6000 * math.sin(i * 0.17))) for i in range(SECS * RATE))
-CUT = 44 + 24 * RATE * 2                       # the dropped song stops after 24 s of sound
-S = {"name": "", "down_until": 0.0, "cut": False, "flaky": 0, "pages": 0}
+S = {"name": "", "down_until": 0.0, "cut": False, "flaky": 0, "pages": 0, "cut_at": 8}
 SEEN = []                                      # (when, event, time, paused, extra)
 PAGE = """<!doctype html><html><head><meta name=viewport content="width=device-width"></head><body><h2>test %(name)s</h2><audio id="player"></audio><script>
 const NAME = "%(name)s", P = "http://localhost:%(probe)d/p?", p = document.getElementById("player");
@@ -41,27 +40,29 @@ class H(BaseHTTPRequestHandler):
         if path == "/p":
             q = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.split("?", 1)[1], keep_blank_values=True).items()}
             t = float(q["t"]) if q["t"] not in ("NaN", "Infinity") else 0
+            if S["name"] == q["n"] and q["n"] in ("drop", "paused") and not S["cut"] and t > S["cut_at"]:   # the song is under way: now
+                S.update(cut=True, down_until=time.time() + 15)
             SEEN.append((time.time(), q["n"], q["e"], t, q["paused"] == "true", q.get("x", "")))
             return self.answer(b"ok", "text/plain")
         if path == "/":
             S["pages"] += 1
             return self.answer((PAGE % {"name": S["name"], "probe": PROBE}).encode(), "text/html")
         if path == "/drop.wav" and time.time() < S["down_until"]:
-            return self.answer(b"later", "text/plain", 503)
+            print("    server: 503"); return self.answer(b"later", "text/plain", 503)
         if path == "/api/ndstream/keep" and S["flaky"] > 0:         # the first tries break off half way
             S["flaky"] -= 1
             self.send_response(200); self.send_header("Content-Type", "audio/wav"); self.send_header("Content-Length", str(len(WAV))); self.end_headers()
             self.wfile.write(WAV[:len(WAV) // 3]); self.wfile.flush(); self.close_connection = True
             self.connection.close(); return None
         if path in ("/song.wav", "/drop.wav", "/api/ndstream/keep"):
-            return self.audio(path == "/drop.wav" and not S["cut"])
+            return self.audio()
         return self.answer(b"no", "text/plain", 404)
 
     def answer(self, body, ctype, code=200):
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", "*"); self.end_headers(); self.wfile.write(body)
 
-    def audio(self, cut):
+    def audio(self):
         a, b = 0, len(WAV) - 1
         r = self.headers.get("Range")
         if r:
@@ -69,17 +70,21 @@ class H(BaseHTTPRequestHandler):
         self.send_response(206 if r else 200)
         if r: self.send_header("Content-Range", f"bytes {a}-{b}/{len(WAV)}")
         self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Type", "audio/wav"); self.send_header("Content-Length", str(b - a + 1)); self.end_headers()
+        slow = S["name"] in ("drop", "early", "paused")            # these at the pace of a phone's connection
+        t0, sent, bps = time.time(), 0, RATE * 2
         try:
-            if cut and b > CUT:                                     # the connection breaks, and the server is gone for a bit
-                step = CUT if S["name"] == "early" else RATE        # paced (5x real time), so the song has started by then
-                for i in range(a, CUT, step):
-                    self.wfile.write(WAV[i:min(i + step, CUT)]); self.wfile.flush()
-                    if step == RATE: time.sleep(0.1)
-                S.update(cut=True, down_until=time.time() + (3 if S["name"] == "early" else 15))
-                self.close_connection = True; self.connection.close(); return
-            self.wfile.write(WAV[a:b + 1])
+            while a + sent <= b:
+                if time.time() < S["down_until"]:                   # the connection breaks
+                    print(f"    server: broke off {self.path} at {(a + sent) / bps:.0f} s of sound"); self.close_connection = True
+                    self.connection.shutdown(2); return
+                n = min(b - a - sent + 1, bps // 5 if slow else 1 << 20)
+                if slow and sent + n > 6 * bps + (time.time() - t0) * 1.3 * bps:
+                    time.sleep(0.1); continue
+                self.wfile.write(WAV[a + sent:a + sent + n]); self.wfile.flush(); sent += n
+                if S["name"] == "early" and not S["cut"] and sent > bps:
+                    S.update(cut=True, down_until=time.time() + 4)
         except OSError:
-            pass
+            self.close_connection = True
 
 
 def sh(*a, env=None, ok=True):
@@ -90,7 +95,7 @@ def sh(*a, env=None, ok=True):
 
 def run(name, secs, env=None, server=True, until=None, **state):
     global SRV
-    S.update({"name": name, "down_until": 0.0, "cut": False, "flaky": 0, "pages": 0}, **state)
+    S.update({"name": name, "down_until": 0.0, "cut": False, "flaky": 0, "pages": 0, "cut_at": 8, **state})
     SEEN.clear()
     sh("terminate", SIM, BID, ok=False)
     sh("launch", SIM, BID, "-server", f"http://localhost:{PORT}", env={f"SIMCTL_CHILD_{k}": v for k, v in (env or {}).items()})
@@ -118,21 +123,22 @@ SRV = ThreadingHTTPServer(("", PORT), H); SRV.daemon_threads = True
 threading.Thread(target=SRV.serve_forever, daemon=True).start()
 sh("uninstall", SIM, BID, ok=False); sh("install", SIM, APP)
 
-ev = run("play", 60, until=lambda: max(times(SEEN) or [0]) > 5)
+run("play", 200, until=lambda: "playing" in names(SEEN))                # the first start on a fresh simulator takes a minute
+ev = run("play", 90, until=lambda: max(times(SEEN) or [0]) > 5)
 check("playing" in names(ev) and max(times(ev) or [0]) > 5, "a song plays")
 check(any("app=" in x and "app= " not in x and "CSS1Compat" in x for *_r, x in ev), "the page knows it's the app")
 
-ev = run("drop", 150, until=lambda: max(times(SEEN) or [0]) > 34)
+ev = run("drop", 150, until=lambda: max(times(SEEN) or [0]) > 36)
 tt = times(ev)
-check(tt and max(tt) > 34, f"the connection breaks at 24 s and the song carries on past it by itself (got to {max(tt or [0]):.0f} s)")
+check(tt and S["cut"] and max(tt) > 36, f"the connection breaks while a song plays and the song carries on past it by itself (got to {max(tt or [0]):.0f} s)")
 check("error" not in names(ev), "the page isn't told it failed (it would skip to the next song)")
 check(all(b > a - 3 for a, b in zip(tt, tt[1:])), "and it carries on where it was, not from the start")
 
 ev = run("early", 90, until=lambda: max(times(SEEN) or [0]) > 5)
 check("error" not in names(ev) and max(times(ev) or [0]) > 5, f"broken in the song's first moment: it still starts ({max(times(ev) or [0]):.0f} s)")
 
-ev = run("paused", 150, until=lambda: max(times(SEEN) or [0]) > 30)
-check("error" not in names(ev) and max(times(ev) or [0]) > 30, f"broken off while paused: play carries on ({max(times(ev) or [0]):.0f} s)")
+ev = run("paused", 150, cut_at=4, until=lambda: max(times(SEEN) or [0]) > 30)
+check(S["cut"] and "error" not in names(ev) and max(times(ev) or [0]) > 30, f"broken off while paused: play carries on ({max(times(ev) or [0]):.0f} s)")
 
 ev = run("none", 40, until=lambda: "error" in names(SEEN))
 check("error" in names(ev), "a song that isn't there: the page is told, so it can go on")
