@@ -9,7 +9,11 @@ permissions:
   contents: read
 jobs:
   app:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-14]     # GitHub is sometimes out of one kind; any one that passes will do
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +27,7 @@ jobs:
         run: bash ios/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Umculo-ipa
+          name: Umculo-ipa-${{ matrix.os }}
           path: ios/build/Umculo.ipa
       - name: Try it in the simulator
         run: |
