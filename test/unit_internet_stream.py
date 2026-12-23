@@ -47,8 +47,48 @@ capped = subsonic.deliver("777", 320)
 check(capped.endswith(".mp3"), f"a new play over the internet gets an MP3 at the limit, not the FLAC ({os.path.basename(capped)})")
 r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=bit_rate", "-of", "csv=p=0", capped], capture_output=True, text=True)
 check(int(r.stdout.strip() or 0) <= 330000, f"at 320 kbps ({r.stdout.strip()})")
-subsonic.SENT_AT["777"] = time.time() - subsonic.KEEP_PLAYING_S - 1
+check(subsonic.playing_copy("777", 0) == up and subsonic.playing_copy("777", 320) == capped,
+      "a computer at home and a phone on mobile data playing the same song each keep their own file (nightly 12-18)")
+subsonic.PLAYING[("777", 0)] = (up, time.time() - subsonic.KEEP_PLAYING_S - 1)
 check(subsonic.playing_copy("777") == "", "a play that started long ago doesn't hold on to an old file")
+
+# 3. (nightly 12-18) the quick copy was converted (an Opus copy: no M4A on the site, or cached before 4.9.0): the upgrade
+# makes its MP3 under the same name, and must not rewrite the one a phone is in the middle of
+subsonic.PLAYING.clear()
+OPUS = os.path.join(d, "src.555.opus")
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=330:duration=8", "-c:a", "libopus", OPUS], check=True)
+mp3 = subsonic.deliver("555", 320)
+check(mp3.endswith(".mp3"), "an Opus copy goes out as an MP3 at the limit")
+before = open(mp3, "rb").read()
+up5 = os.path.join(d, "src.555.flac"); shutil.copy(FLAC, up5)
+subsonic.retire("555", OPUS)
+time.sleep(1.1)                                       # the new source is newer than the old MP3
+subsonic._deliver("555", up5, 320, False)             # what upgrade_later does next
+keep = subsonic.playing_copy("555", 320)
+check(keep and keep != mp3 and open(keep, "rb").read() == before,
+      f"the phone's later ranges come from the MP3 it started with, unchanged ({os.path.basename(keep or '-')})")
+check(os.path.exists(mp3) and open(mp3, "rb").read() != before, "a new play gets the MP3 made from the better copy")
+check(subsonic.SENT["555"][0] == keep, "the quality label follows the file set aside")
+check(not [f for f in os.listdir(d) if ".part." in f], "no half-made MP3 is left behind")
+
+# 4. (nightly 12-18) an MP3 being made isn't taken as ready by a second request
+import threading
+subsonic.PLAYING.clear()
+SLOW = os.path.join(d, "src.444.opus")
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=240", "-c:a", "libopus", SLOW], check=True)
+res = {}
+th = threading.Thread(target=lambda: res.setdefault("a", subsonic._deliver("444", SLOW, 320, False)))
+th.start()
+out444 = os.path.join(d, "v320.444.mp3")
+for _ in range(200):
+    if [f for f in os.listdir(d) if f.startswith("v320.444.") and ".part." in f]:
+        break
+    time.sleep(0.01)
+check(not os.path.exists(out444), "while it's being made, the MP3 isn't there under its own name")
+th.join()
+full = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out444],
+                            capture_output=True, text=True).stdout.strip() or 0)
+check(abs(full - 240) < 1, f"and when it is, it's whole ({full:.1f} s of 240)")
 
 print(f"INTERNET STREAM {'OK' if not bad else 'PROBLEMS'} ({n - len(bad)}/{n})")
 sys.exit(1 if bad else 0)
