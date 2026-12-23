@@ -74,7 +74,7 @@ import mixtidy  # noqa: E402
 import likes  # noqa: E402
 
 # --------------------------------------------------------------------------- config
-VERSION = "4.9.1"
+VERSION = "4.9.2"
 E = os.environ.get
 CONFIG = {
     "port": int(E("PORT", "8095")),
@@ -2589,8 +2589,9 @@ class Handler(BaseHTTPRequestHandler):
                 # (4.9.1) the rest of a play: the same file it started with; over the internet: the internet limit, as for
                 # library songs (a phone on mobile data was sent a 1 Mbps FLAC, stalled and skipped, 17 Dec)
                 cap = internet_cap()
-                path = (rng.startswith("bytes=") and not rng.startswith("bytes=0-") and subsonic.playing_copy(did, cap)) \
-                    or subsonic.deliver(did, cap)
+                # (4.9.2) a request from the start counts too: Safari and the app ask from 0 again in the middle of a play
+                # (after a stall, a reload) and then got a newer file of another size: "URL not found" (17 Dec, #22)
+                path = (rng.startswith("bytes=") and subsonic.playing_copy(did, cap)) or subsonic.deliver(did, cap)
                 if not self.headers.get("Range", "").startswith("bytes=") or self.headers.get("Range") == "bytes=0-":
                     subsonic.note_internet(did, t0, cached, "Umculo web", path)
                 return subsonic.serve_file(self, path)

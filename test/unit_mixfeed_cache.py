@@ -70,6 +70,15 @@ check(mixfeed.warm_after_start(wait=0) == ["u1"] and asked == [("u1", "mdu")],
 asked.clear(); core.video = types.SimpleNamespace(test_file=lambda: "x")
 check(mixfeed.warm_after_start(wait=0) == [] and not asked, "not in tests")
 check(mixfeed.WARM_AFTER >= 60, "it waits until start-up's own work is done")
+# (4.9.2) kept fresh by itself after that: people who use Mixes, just before their feed goes stale
+t = 1_000_000_000.0
+mixfeed.CACHE.clear()
+row = lambda age, seen, **k: {"at": t - age, "seen": t - seen, "shelves": [{"title": "x"}], "building": False, **k}
+mixfeed.CACHE.update({"u1": row(mixfeed.FRESH - 600, 3600), "u2": row(mixfeed.FRESH - 300, 30 * 86400), "gone": row(mixfeed.FRESH, 60)})
+check([k for k, _u in mixfeed.due(t)] == ["u1"], f"a feed about to go stale is due; not for someone who hasn't opened Mixes for a month, nor someone gone ({[k for k, _u in mixfeed.due(t)]})")
+mixfeed.CACHE.update({"u1": row(3600, 60), "u2": row(mixfeed.FRESH, 60, building=True)})
+check(mixfeed.due(t) == [], "a fresh one, or one being built, isn't")
+check(mixfeed.EVERY < mixfeed.EARLY, "it looks often enough to be in time")
 core.users, mixfeed.refresh = _users, _refresh
 if _video is not None:
     core.video = _video

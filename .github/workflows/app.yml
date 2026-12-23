@@ -1,0 +1,42 @@
+# The iPhone app: built and tried in a simulator on GitHub's Mac, and kept as an unsigned .ipa (AltStore signs it when it
+# installs it). Runs when ios/ changes, or by hand.
+name: iPhone app
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/app.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_16*.app | grep -v beta | sort -V | tail -1)
+          sudo xcode-select -s "$X"; xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+      - name: Build
+        run: bash ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Umculo-ipa
+          path: ios/build/Umculo.ipa
+      - name: Try it in the simulator
+        run: |
+          xcrun simctl list devices available | head -40
+          SIM=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          r=[(k,x['udid'],x['name']) for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']]
+          r.sort(key=lambda x:[int(n) for n in x[0].split('iOS-')[1].split('-')]); print(r[-1][1]); print(r[-1],file=sys.stderr)")
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b | tail -2
+          python3 -u ios/test/sim.py ios/build/sim/Build/Products/Debug-iphonesimulator/Umculo.app "$SIM"
+      - name: What the app said
+        if: always()
+        run: |
+          xcrun simctl spawn booted log show --last 20m --style compact --predicate 'eventMessage CONTAINS "UMC"' | tail -150 || true
+          xcrun simctl io booted screenshot /tmp/last.png || true

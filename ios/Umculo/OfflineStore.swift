@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import WebKit
 
 /// 0.3: songs, mixes and covers saved on this phone, kept by the app itself. The page's "Save to phone" sends each file's
@@ -92,22 +93,44 @@ final class OfflineStore: NSObject, WKScriptMessageHandler {
         guard !path.isEmpty, let url = absolute(raw) else { return done(false, 0) }
         let fresh: Bool = q.sync { busy.insert(path).inserted }
         if !fresh { return done(false, 0) }
+        // 0.4: iOS gives the app a little longer when you leave it, so the file being saved can finish
+        var bg = UIBackgroundTaskIdentifier.invalid
+        let endBg = { DispatchQueue.main.async { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } } }
+        DispatchQueue.main.async { bg = UIApplication.shared.beginBackgroundTask(withName: "Saving to this phone") { endBg() } }
+        fetch(path, url, left: 3) { [weak self] ok, n in
+            self?.q.sync { _ = self?.busy.remove(path) }
+            endBg()
+            done(ok, n)
+        }
+    }
+
+    /// Download one file; a dropped connection is tried again (0.4), carrying on where it stopped when the server allows it.
+    private func fetch(_ path: String, _ url: URL, left: Int, resume: Data? = nil, done: @escaping (Bool, Int64) -> Void) {
         withCookies(url) { [weak self] rq in
-            URLSession.shared.downloadTask(with: rq) { tmp, resp, err in
-                guard let self = self else { return }
-                defer { _ = self.q.sync { self.busy.remove(path) } }
-                guard let tmp = tmp, let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                    NSLog("UMCOFFLINE save failed %@ %@", path, String(describing: err ?? (resp as? HTTPURLResponse)?.statusCode as Any))
-                    return done(false, 0)
+            let finished: (URL?, URLResponse?, Error?) -> Void = { tmp, resp, err in
+                guard let self = self else { return done(false, 0) }
+                let http = resp as? HTTPURLResponse
+                guard let tmp = tmp, let h = http, (200...299).contains(h.statusCode) else {
+                    let e = err as NSError?
+                    NSLog("UMCOFFLINE save failed %@ %@ (tries left %d)", path, String(describing: err ?? http?.statusCode as Any), left)
+                    let busyServer = http.map { [429, 502, 503, 504].contains($0.statusCode) } ?? false
+                    guard left > 0, NativePlayer.isConnection(err) || busyServer else { return done(false, 0) }
+                    let part = e?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+                    DispatchQueue.global().asyncAfter(deadline: .now() + (left == 3 ? 2 : left == 2 ? 6 : 15)) {
+                        self.fetch(path, url, left: left - 1, resume: part, done: done)
+                    }
+                    return
                 }
-                let name = path.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression) + "." + Self.ext(http.mimeType, url)
+                let name = path.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression) + "." + Self.ext(h.mimeType, url)
                 let dest = self.dir.appendingPathComponent(name)
                 try? FileManager.default.removeItem(at: dest)
                 do { try FileManager.default.moveItem(at: tmp, to: dest) } catch { return done(false, 0) }
-                self.q.sync { self.index[path] = ["file": name, "type": http.mimeType ?? ""]; self.writeIndex() }
+                self.q.sync { self.index[path] = ["file": name, "type": h.mimeType ?? ""]; self.writeIndex() }
                 NSLog("UMCOFFLINE saved %@ (%lld bytes)", path, Self.size(dest))
                 done(true, Self.size(dest))
-            }.resume()
+            }
+            if let r = resume { URLSession.shared.downloadTask(withResumeData: r, completionHandler: finished).resume() }
+            else { URLSession.shared.downloadTask(with: rq, completionHandler: finished).resume() }
         }
     }
 

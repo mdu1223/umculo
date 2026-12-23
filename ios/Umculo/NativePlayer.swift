@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import Network
 import UIKit
 import WebKit
 
@@ -24,6 +25,21 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
     private var wantPlay = false            // the page asked to play (we go on playing when the item is ready)
     private var interruptedWhilePlaying = false
     private var lastLogged = ""
+    // 0.4: a dropped connection mid-song is mended here (recover), not passed to the page, which skipped to the next song
+    private var url: URL?                   // what is loaded
+    private var wasReady = false            // it had started: a failure now is the connection's, not the song's
+    private var broken = false              // it stopped working while paused: mended when you press play
+    private var tries = 0                   // times mended in a row
+    private var turn = 0                    // counts loads: a mend that belongs to an older song does nothing
+    private var hold: (t: Double, d: Double)?   // where we were, told to the page while there is no player item
+    private var mendedAt: Date?
+    private var waitingSince: Date?
+    private var watch: Timer?
+    private let net = NWPathMonitor()
+    private var online = true
+    // 0.4: iOS closed the page (memory) while the music played: the reloaded page takes over the song still playing
+    private var adopt: (url: URL, until: Date)?
+    private var noSeekUntil = Date.distantPast
     // iOS 16: the now-playing session publishes the player's own state (playing / paused, time) to the lock screen;
     // iOS otherwise infers it from the sound output, and kept saying "paused" (simulator)
     private lazy var session: MPNowPlayingSession = {
@@ -53,6 +69,11 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
         nc.addObserver(self, selector: #selector(ended(_:)), name: .AVPlayerItemDidPlayToEndTime, object: nil)
         nc.addObserver(self, selector: #selector(failedEnd(_:)), name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
         nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+        nc.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+        nc.addObserver(self, selector: #selector(mediaReset(_:)), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        net.pathUpdateHandler = { [weak self] p in DispatchQueue.main.async { self?.online = p.status == .satisfied } }
+        net.start(queue: DispatchQueue(label: "umculo.net"))
+        watch = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.watchStall() }
         DispatchQueue.main.async { UIApplication.shared.beginReceivingRemoteControlEvents() }
         setUpRemote()
     }
@@ -63,7 +84,10 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
         if cmd != "seek" { NSLog("UMCNATIVE cmd %@ %@", cmd, String(describing: b).prefix(160) as CVarArg) }
         switch cmd {
         case "load": load(b["url"] as? String ?? "")
-        case "play": wantPlay = true; try? AVAudioSession.sharedInstance().setActive(true); player.play(); updateInfo(); session.becomeActiveIfPossible { _ in }
+        case "play":
+            wantPlay = true
+            if broken { broken = false; mend("it stopped while paused", soon: true) }
+            try? AVAudioSession.sharedInstance().setActive(true); player.play(); updateInfo(); session.becomeActiveIfPossible { _ in }
         case "pause": wantPlay = false; player.pause(); send(["pause"])
         case "seek": seek(b["t"] as? Double ?? 0)
         case "rate": let r = Float(b["rate"] as? Double ?? 1); if player.rate != 0 { player.rate = r }; player.defaultRate = r
@@ -75,12 +99,26 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
 
     private func load(_ raw: String) {
         guard let base = web?.url, let url = URL(string: raw, relativeTo: base)?.absoluteURL else { return }
+        if let a = adopt, a.url == url, Date() < a.until, item != nil || hold != nil {   // the page came back: same song, still playing
+            adopt = nil; noSeekUntil = Date().addingTimeInterval(4)                      // it would jump back to the place it saved
+            NSLog("UMCNATIVE the page came back, the music carried on")
+            send(["loadstart", "durationchange", "loadedmetadata", "loadeddata", "canplay"] + (wantPlay ? ["play", "playing"] : []))
+            return
+        }
+        adopt = nil
         wantPlay = false
+        self.url = url; tries = 0; turn += 1; broken = false; hold = nil; wasReady = false; mendedAt = nil; waitingSince = nil
+        start(url, at: nil)
+    }
+
+    /// Load `url` into the player; `at`: mending, so go back to that second and carry on without telling the page it's new.
+    private func start(_ url: URL, at: Double?) {
+        let mine = turn
         itemObs.removeAll()
         player.replaceCurrentItem(with: nil)          // the old song stops now, not when the new one has its cookies
         let store = WKWebsiteDataStore.default().httpCookieStore
         store.getAllCookies { [weak self] all in
-            guard let self = self else { return }
+            guard let self = self, mine == self.turn else { return }
             self.cookies = all.filter { url.host?.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) ?? false }
             // 0.3: saved on this phone: played from here, with or without a connection
             let local = OfflineStore.shared.localFile(for: url)
@@ -92,16 +130,130 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
             self.itemObs = [it.observe(\.status, options: [.new]) { [weak self] i, _ in
                 DispatchQueue.main.async {
                     guard let self = self, i === self.item else { return }
-                    if i.status == .readyToPlay { self.send(["durationchange", "loadedmetadata", "loadeddata", "canplay", "canplaythrough"]); self.updateInfo() }
-                    if i.status == .failed { self.send(["error"], error: i.error?.localizedDescription ?? "couldn't play") }
+                    if i.status == .readyToPlay {
+                        self.wasReady = true
+                        if at != nil {
+                            self.player.seek(to: CMTime(seconds: self.hold?.t ?? at ?? 0, preferredTimescale: 600)) { [weak self] _ in
+                                DispatchQueue.main.async {
+                                    guard let self = self, i === self.item else { return }
+                                    self.hold = nil
+                                    if self.wantPlay { self.player.play() }
+                                    self.send(["canplay", "timeupdate"]); self.updateInfo()
+                                }
+                            }
+                        } else {
+                            self.send(["durationchange", "loadedmetadata", "loadeddata", "canplay", "canplaythrough"]); self.updateInfo()
+                        }
+                    }
+                    if i.status == .failed { self.failed(i.error) }
                 }
             }]
             self.player.replaceCurrentItem(with: it)
-            self.send(["emptied", "loadstart"])
+            if at == nil { self.send(["emptied", "loadstart"]) }
         }
     }
 
+    // MARK: 0.4: the connection dropped
+
+    /// The song stopped working. If it had started, or the phone has no connection: the same song again at the same place
+    /// (`mend`). Otherwise the page is told (it says "couldn't play" and goes on), as before.
+    private func failed(_ e: Error?) {
+        let what = e?.localizedDescription ?? "couldn't play"
+        if !wantPlay && wasReady && hold == nil { broken = true; return }
+        guard let u = url, wantPlay, OfflineStore.shared.localFile(for: u) == nil, tries < 4, wasReady || !online || Self.isConnection(e) else {
+            hold = nil
+            return send(["error"], error: what)
+        }
+        mend(what)
+    }
+
+    static func isConnection(_ e: Error?) -> Bool {
+        var x: NSError? = e as NSError?
+        for _ in 0..<4 {
+            guard let n = x else { return false }
+            if n.domain == NSURLErrorDomain {
+                return [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
+                        NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed].contains(n.code)
+            }
+            x = n.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
+    private func mend(_ what: String, soon: Bool = false) {
+        guard let u = url else { return }
+        if hold == nil {
+            let t = player.currentTime().seconds, d = item?.duration.seconds ?? .nan
+            hold = (t.isFinite ? t : 0, d)
+        }
+        let n = tries, mine = turn
+        tries += 1; waitingSince = nil
+        NSLog("UMCNATIVE mending (%d) at %.1f: %@", tries, hold?.t ?? 0, what)
+        send(["waiting"])
+        web?.evaluateJavaScript("window.__umcNote && __umcNote('connection dropped, carrying on by itself (try \(tries))')")
+        again(u, mine, after: soon ? 0 : [1.0, 3, 8, 15][min(n, 3)], left: 300)
+    }
+
+    /// After `s` seconds, load it again; with no connection, wait for one first (up to 10 minutes: a tunnel, a dead spot).
+    private func again(_ u: URL, _ mine: Int, after s: Double, left: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+            guard let self = self, mine == self.turn else { return }
+            if !self.online {
+                if left > 0 { return self.again(u, mine, after: 2, left: left - 1) }
+                self.hold = nil
+                return self.send(["error"], error: "no connection")
+            }
+            self.mendedAt = Date()
+            self.start(u, at: self.hold?.t ?? 0)
+        }
+    }
+
+    /// Every 3 s: waiting for more of a song that had started, for 20 s: the connection is stuck, so ask again. And once a
+    /// mended song has played for 30 s, the next drop gets all its tries again.
+    private func watchStall() {
+        if player.timeControlStatus == .playing {
+            waitingSince = nil
+            if let m = mendedAt, Date().timeIntervalSince(m) > 30 { tries = 0; mendedAt = nil }
+            return
+        }
+        guard wantPlay, wasReady, hold == nil, item?.status == .readyToPlay, player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+              let u = url, OfflineStore.shared.localFile(for: u) == nil else { waitingSince = nil; return }
+        if let w = waitingSince {
+            if Date().timeIntervalSince(w) > 20 { failed(nil) }
+        } else { waitingSince = Date() }
+    }
+
+    /// Headphones pulled out or a speaker gone: iOS pauses the player. The page wasn't told, and went on showing "playing".
+    @objc private func routeChanged(_ n: Notification) {
+        guard let raw = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+        DispatchQueue.main.async { [self] in
+            guard wantPlay else { return }
+            wantPlay = false; interruptedWhilePlaying = false
+            player.pause()
+            send(["pause"]); updateInfo()
+        }
+    }
+
+    /// iOS restarted its sound service: every player item is dead. The same song again, at the same place.
+    @objc private func mediaReset(_ n: Notification) {
+        DispatchQueue.main.async { [self] in
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            guard url != nil, item != nil else { return }
+            if wantPlay { try? AVAudioSession.sharedInstance().setActive(true) }
+            mend("iOS restarted its sound")
+        }
+    }
+
+    /// iOS closed the page's process to free memory: the music goes on, and the page finds it when it's back.
+    func pageDied() {
+        guard wantPlay, let u = url else { return }
+        adopt = (u, Date().addingTimeInterval(60))
+    }
+
     private func seek(_ t: Double) {
+        if Date() < noSeekUntil { return }
+        if let h = hold { hold = (max(0, t), h.d); send(["seeking", "seeked", "timeupdate"]); return }   // being mended: from there then
         send(["seeking"], time: t)
         let target = CMTime(seconds: max(0, t), preferredTimescale: 600)
         player.seek(to: target, toleranceBefore: CMTime(seconds: 0.2, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.2, preferredTimescale: 600)) { [weak self] _ in
@@ -117,7 +269,7 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
 
     @objc private func failedEnd(_ n: Notification) {
         guard (n.object as? AVPlayerItem) === item else { return }
-        send(["error"], error: (n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription ?? "stopped")
+        failed(n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
     }
 
     // a call: iOS pauses us; when it's over and iOS says to carry on, the music carries on (not after headphones came out)
@@ -143,6 +295,11 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
 
     #if DEBUG
     func pauseForTest() { player.pause() }          // what iOS does when a call comes in
+    func unplugForTest() {
+        player.pause()
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
+            AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+    }
     private var npTimer: Timer?
     func reportNowPlaying() {                        // tests: what the lock screen holds, every 3 s, to the test helper
         npTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -156,9 +313,9 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
 
     // MARK: here -> the page: its player's state, and the events
     private func send(_ events: [String], time: Double? = nil, ended: Bool = false, error: String? = nil, byBrowser: Bool = false) {
-        var t = time ?? player.currentTime().seconds
+        var t = time ?? hold?.t ?? player.currentTime().seconds
         if !t.isFinite { t = 0 }
-        var d = item?.duration.seconds ?? .nan
+        var d = hold?.d ?? item?.duration.seconds ?? .nan
         if let it = item, it.duration.isIndefinite { d = .infinity }
         let ready = item?.status == .readyToPlay ? (player.timeControlStatus == .waitingToPlayAtSpecifiedRate ? 2 : 4) : 0
         let paused = !(player.timeControlStatus != .paused || (wantPlay && !ended))
@@ -209,9 +366,9 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
     private func updateInfo() {
         if wantPlay || player.timeControlStatus != .paused { NativePlayer.canBeNowPlaying?(true) }
         var i = info
-        let d = item?.duration.seconds ?? 0
+        let d = hold?.d ?? item?.duration.seconds ?? 0
         if d.isFinite && d > 0 { i[MPMediaItemPropertyPlaybackDuration] = d }
-        let t = player.currentTime().seconds
+        let t = hold?.t ?? player.currentTime().seconds
         i[MPNowPlayingInfoPropertyElapsedPlaybackTime] = t.isFinite ? t : 0
         i[MPNowPlayingInfoPropertyPlaybackRate] = player.timeControlStatus == .playing ? Double(player.rate) : 0.0
         i[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue

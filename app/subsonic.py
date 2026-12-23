@@ -694,6 +694,12 @@ def serve_file(h, path, ctype=None):
         else:
             start = max(0, size - int(rng.group(2)))
         end = min(end, size - 1)
+        if start > end:                               # (4.9.2) past the end: say so (it was a 206 with a negative length)
+            h.send_response(416)
+            h.send_header("Content-Range", f"bytes */{size}")
+            h.send_header("Content-Length", "0")
+            h.end_headers()
+            return
         h.send_response(206)
         h.send_header("Content-Range", f"bytes {start}-{end}/{size}")
     else:

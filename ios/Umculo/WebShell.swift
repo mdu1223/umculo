@@ -76,6 +76,14 @@ struct WebShell: UIViewRepresentable {
             return nil
         }
 
+        // 0.4: iOS closed the page to free memory (it was left white until the app was closed by hand): open it again. The
+        // music plays on meanwhile, and the page takes it over (NativePlayer.pageDied)
+        func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+            NSLog("UMCSHELL the page was closed by iOS: opening it again")
+            native.pageDied()
+            if w.url == nil { w.load(URLRequest(url: parent.url, timeoutInterval: 15)) } else { w.reload() }
+        }
+
         #if DEBUG
         // tests only: UMCULO_TEST_JS (simctl launch with SIMCTL_CHILD_UMCULO_TEST_JS) runs in the page once it has loaded;
         // UMCULO_TEST_CALL=<seconds>: a pretend call then (the page paused as iOS does, then "interruption over, resume")
@@ -86,6 +94,8 @@ struct WebShell: UIViewRepresentable {
             let env = ProcessInfo.processInfo.environment
             if let js = env["UMCULO_TEST_JS"] { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { w.evaluateJavaScript(js) } }
             if env["UMCULO_TEST_NP"] != nil { native.reportNowPlaying() }
+            if let t = env["UMCULO_TEST_UNPLUG"].flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + t) { self.native.unplugForTest() } }
+            if let t = env["UMCULO_TEST_PAGEDIES"].flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + t) { self.webViewWebContentProcessDidTerminate(w) } }
             if let t = env["UMCULO_TEST_CALL"].flatMap(Double.init) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + t) {
                     NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [

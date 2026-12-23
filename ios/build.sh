@@ -3,7 +3,7 @@
 # Sideloadly signs with your Apple ID when it installs it. Usage: bash build.sh   (in this folder)
 set -euo pipefail
 cd "$(dirname "$0")"
-"${XCODEGEN:-$HOME/apps/xcodegen/bin/xcodegen}" generate --quiet
+"${XCODEGEN:-$(command -v xcodegen || echo "$HOME/apps/xcodegen/bin/xcodegen")}" generate --quiet
 rm -rf build && mkdir -p build
 xcodebuild -project Umculo.xcodeproj -scheme Umculo -configuration Debug -sdk iphonesimulator -derivedDataPath build/sim \
   -quiet CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build

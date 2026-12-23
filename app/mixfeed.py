@@ -330,7 +330,7 @@ def refresh(user_id, u):
             shelves = build(user_id, u)
             with LOCK:
                 CACHE[user_id].update(shelves=shelves, at=time.time())
-                keep = {k: {"at": v["at"], "shelves": v["shelves"]} for k, v in CACHE.items() if v.get("shelves")}
+                keep = {k: {"at": v["at"], "shelves": v["shelves"], "seen": v.get("seen", 0)} for k, v in CACHE.items() if v.get("shelves")}
             core._save_json("mixfeed_cache.json", keep)     # (4.6.2) shown at once after a restart or an update
         except Exception as ex:  # noqa: BLE001
             core.log("mixes for you failed:", ex)
@@ -382,6 +382,7 @@ def feed():
     if not c or time.time() - c["at"] > FRESH:
         refresh(i, u)
         c = CACHE[i]
+    c["seen"] = time.time()
     p = PREFS.get(i) or {}
     hidden, muted = set(p.get("hidden") or []), {x.lower() for x in p.get("muted") or []}
     have = have_titles(u)                            # downloaded since the list was made: yours now
@@ -659,8 +660,10 @@ def init(umculo):
     # a fresh one is built in the background as before (its "at" is old, so the first visit asks for one)
     for k, v in (core._load_json("mixfeed_cache.json", {}) or {}).items():
         if isinstance(v, dict) and isinstance(v.get("shelves"), list):
-            CACHE[k] = {"at": min(float(v.get("at") or 0), time.time() - FRESH - 1), "shelves": v["shelves"], "building": False}
+            CACHE[k] = {"at": min(float(v.get("at") or 0), time.time() - FRESH - 1), "shelves": v["shelves"], "building": False,
+                        "seen": float(v.get("seen") or 0)}
     threading.Thread(target=warm_after_start, daemon=True).start()
+    threading.Thread(target=keep_warm, daemon=True).start()
 
 
 WARM_AFTER = 120
@@ -683,3 +686,33 @@ def warm_after_start(wait=None):
             refresh(user_id, u)
             started.append(user_id)
     return started
+
+
+EVERY = 20 * 60                 # how often keep_warm looks
+EARLY = 40 * 60                 # built again this long before it stops counting as fresh
+IN_USE = 4 * 86400              # only for people who opened Mixes in the last days
+
+
+def due(t=None):
+    """-> [(id, person)] whose feed goes stale soon and who use Mixes, the stalest first."""
+    t = t or time.time()
+    people = {u.get("id"): u for u in list(core.users.USERS.values()) if isinstance(u, dict)}
+    people.setdefault("open", getattr(core.users, "OPEN", None))         # a setup without accounts
+    with LOCK:
+        rows = [(v["at"], k) for k, v in CACHE.items() if v.get("shelves") and not v.get("building")
+                and t - v["at"] > FRESH - EARLY and t - v.get("seen", 0) < IN_USE]
+    return [(k, people[k]) for _at, k in sorted(rows) if people.get(k)]
+
+
+def keep_warm():
+    """(4.9.2) warm_after_start only helped for the first 6 hours after a restart: later the first computer visit still
+    waited 34-45 s with the saved feed and "Updating" (#22). One feed at a time, so it never crowds the server."""
+    while True:
+        time.sleep(EVERY)
+        try:
+            if getattr(core, "video", None) and core.video.test_file():
+                continue                             # tests: no outside lookups behind their back
+            for user_id, u in due()[:1]:
+                refresh(user_id, u)
+        except Exception as ex:  # noqa: BLE001
+            core.log("keeping Mixes fresh failed:", ex)

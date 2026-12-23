@@ -90,5 +90,27 @@ full = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=
                             capture_output=True, text=True).stdout.strip() or 0)
 check(abs(full - 240) < 1, f"and when it is, it's whole ({full:.1f} s of 240)")
 
+# 5. (4.9.2, #22) asked from the start again in the middle of a play: the file it started with, not the newer one; and a
+# request past the end is told so
+class H:
+    command = "GET"
+    def __init__(self, rng): self.headers = {"Range": rng} if rng else {}; self.code = 0; self.out = {}; self.wfile = self; self.sent = 0
+    def send_response(self, c): self.code = c
+    def send_header(self, k, v): self.out[k] = v
+    def end_headers(self): pass
+    def write(self, b): self.sent += len(b)
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "umculo.py")).read()
+part = src[src.index('if u.path.startswith("/api/stream/"):'):][:1600]
+check('rng.startswith("bytes=") and subsonic.playing_copy(did, cap)' in part and 'not rng.startswith("bytes=0-")' not in part,
+      "a request from 0 within a play keeps the file it started with")
+size = os.path.getsize(M4A if os.path.exists(M4A) else was)
+f = M4A if os.path.exists(M4A) else was
+h = H(f"bytes={size + 10}-"); subsonic.serve_file(h, f)
+check(h.code == 416 and h.out.get("Content-Range") == f"bytes */{size}" and h.sent == 0, f"past the end: 416 ({h.code} {h.out})")
+h = H(f"bytes={size - 5}-"); subsonic.serve_file(h, f)
+check(h.code == 206 and h.sent == 5, "the last bytes still come")
+h = H(""); subsonic.serve_file(h, f)
+check(h.code == 200 and h.sent == size, "and the whole file without a range")
+
 print(f"INTERNET STREAM {'OK' if not bad else 'PROBLEMS'} ({n - len(bad)}/{n})")
 sys.exit(1 if bad else 0)
