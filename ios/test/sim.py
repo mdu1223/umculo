@@ -41,7 +41,7 @@ class H(BaseHTTPRequestHandler):
             q = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.split("?", 1)[1], keep_blank_values=True).items()}
             t = float(q["t"]) if q["t"] not in ("NaN", "Infinity") else 0
             if S["name"] == q["n"] and q["n"] in ("drop", "paused") and not S["cut"] and t > S["cut_at"]:   # the song is under way: now
-                S.update(cut=True, down_until=time.time() + 15)
+                S.update(cut=True, down_until=time.time() + (45 if q["n"] == "drop" else 15))   # (15 s Apple's player mends itself)
             SEEN.append((time.time(), q["n"], q["e"], t, q["paused"] == "true", q.get("x", "")))
             return self.answer(b"ok", "text/plain")
         if path == "/":
@@ -97,8 +97,17 @@ def run(name, secs, env=None, server=True, until=None, **state):
     global SRV
     S.update({"name": name, "down_until": 0.0, "cut": False, "flaky": 0, "pages": 0, "cut_at": 8, **state})
     SEEN.clear()
-    sh("terminate", SIM, BID, ok=False)
-    sh("launch", SIM, BID, "-server", f"http://localhost:{PORT}", env={f"SIMCTL_CHILD_{k}": v for k, v in (env or {}).items()})
+    for go in range(4):                                       # a slow machine: the app sometimes doesn't come up; ask again
+        sh("terminate", SIM, BID, ok=False); time.sleep(4)
+        S.update(cut=False, down_until=0.0, pages=0, **state)
+        SEEN.clear()
+        sh("launch", SIM, BID, "-server", f"http://localhost:{PORT}", env={f"SIMCTL_CHILD_{k}": v for k, v in (env or {}).items()})
+        t0 = time.time()
+        while time.time() - t0 < 75 and not any(e[1] == name and e[2] == "page" for e in SEEN):
+            time.sleep(0.5)
+        if any(e[1] == name and e[2] == "page" for e in SEEN):
+            break
+        print(f"    ({name}: the app didn't open its page in 75 s; starting it again)")
     t0 = time.time()
     while time.time() - t0 < secs and not (until and until()):
         time.sleep(0.5)
@@ -128,7 +137,7 @@ ev = run("play", 90, until=lambda: max(times(SEEN) or [0]) > 5)
 check("playing" in names(ev) and max(times(ev) or [0]) > 5, "a song plays")
 check(any("app=" in x and "app= " not in x and "CSS1Compat" in x for *_r, x in ev), "the page knows it's the app")
 
-ev = run("drop", 150, until=lambda: max(times(SEEN) or [0]) > 36)
+ev = run("drop", 240, until=lambda: max(times(SEEN) or [0]) > 36)
 tt = times(ev)
 check(tt and S["cut"] and max(tt) > 36, f"the connection breaks while a song plays and the song carries on past it by itself (got to {max(tt or [0]):.0f} s)")
 check("error" not in names(ev), "the page isn't told it failed (it would skip to the next song)")

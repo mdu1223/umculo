@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]     # GitHub is sometimes out of one kind; any one that passes will do
+        os: [macos-15-intel]     # (23 Dec: GitHub had no free Apple-silicon Macs for hours)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
