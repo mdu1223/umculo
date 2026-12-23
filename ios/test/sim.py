@@ -24,6 +24,7 @@ say("page", document.compatMode + " shell=" + !!window.__umcShell + " app=" + ((
 const go = u => { p.src = u; p.play(); };
 if (window.__umcShell) go("/api/ndstream/keep");
 else if (NAME === "drop") go("/drop.wav");
+else if (NAME === "early") go("/drop.wav");
 else if (NAME === "none") go("/none.wav");
 else if (NAME === "paused") { go("/drop.wav"); setTimeout(() => p.pause(), 6000); setTimeout(() => p.play(), 32000); }
 else if (NAME === "dies") { if (localStorage.q) { p.src = "/song.wav"; p.addEventListener("loadedmetadata", () => { p.currentTime = 1; }, {once: true}); } else { localStorage.q = 1; go("/song.wav"); } }
@@ -70,8 +71,11 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Type", "audio/wav"); self.send_header("Content-Length", str(b - a + 1)); self.end_headers()
         try:
             if cut and b > CUT:                                     # the connection breaks, and the server is gone for a bit
-                self.wfile.write(WAV[a:CUT]); self.wfile.flush()
-                S.update(cut=True, down_until=time.time() + 30)
+                step = CUT if S["name"] == "early" else RATE        # paced (5x real time), so the song has started by then
+                for i in range(a, CUT, step):
+                    self.wfile.write(WAV[i:min(i + step, CUT)]); self.wfile.flush()
+                    if step == RATE: time.sleep(0.1)
+                S.update(cut=True, down_until=time.time() + (3 if S["name"] == "early" else 15))
                 self.close_connection = True; self.connection.close(); return
             self.wfile.write(WAV[a:b + 1])
         except OSError:
@@ -93,7 +97,7 @@ def run(name, secs, env=None, server=True, until=None, **state):
     t0 = time.time()
     while time.time() - t0 < secs and not (until and until()):
         time.sleep(0.5)
-    ev = list(SEEN)
+    ev = [e for e in SEEN if e[1] == name]                    # (a last word from the page before doesn't count)
     print(f"--- {name}: " + " ".join(f"{e}@{t:.0f}{'p' if p else ''}{'(' + x + ')' if x else ''}" for _w, _n, e, t, p, x in ev if e != "time")[:900])
     print("    time told: " + " ".join(f"{t:.0f}" for _w, _n, e, t, _p, _x in ev if e == "time")[:400])
     return ev
@@ -124,6 +128,9 @@ check(tt and max(tt) > 34, f"the connection breaks at 24 s and the song carries 
 check("error" not in names(ev), "the page isn't told it failed (it would skip to the next song)")
 check(all(b > a - 3 for a, b in zip(tt, tt[1:])), "and it carries on where it was, not from the start")
 
+ev = run("early", 90, until=lambda: max(times(SEEN) or [0]) > 5)
+check("error" not in names(ev) and max(times(ev) or [0]) > 5, f"broken in the song's first moment: it still starts ({max(times(ev) or [0]):.0f} s)")
+
 ev = run("paused", 150, until=lambda: max(times(SEEN) or [0]) > 30)
 check("error" not in names(ev) and max(times(ev) or [0]) > 30, f"broken off while paused: play carries on ({max(times(ev) or [0]):.0f} s)")
 
@@ -131,7 +138,7 @@ ev = run("none", 40, until=lambda: "error" in names(SEEN))
 check("error" in names(ev), "a song that isn't there: the page is told, so it can go on")
 
 ev = run("unplug", 45, {"UMCULO_TEST_UNPLUG": "9"}, until=lambda: "pause" in names(SEEN))
-time.sleep(3); ev = list(SEEN)
+time.sleep(3); ev = [e for e in SEEN if e[1] == "unplug"]
 check("pause" in names(ev) and ev[-1][4], "headphones pulled out: the page shows it's paused")
 
 ev = run("dies", 60, {"UMCULO_TEST_PAGEDIES": "14"}, until=lambda: S["pages"] > 1 and len([1 for e in SEEN if e[2] == "time"]) > 22)
@@ -147,5 +154,8 @@ SRV.shutdown(); SRV.server_close()                                   # no server
 ev = run("save", 90, until=lambda: max(times(SEEN) or [0]) > 5)
 check(any("shell=true" in x and "CSS1Compat" in x for *_r, x in ev), "no connection: the page opens from the phone, laid out as normal (not quirks mode, #18)")
 check(max(times(ev) or [0]) > 5, "and the saved song plays from the phone")
+log = subprocess.run(["xcrun", "simctl", "spawn", SIM, "log", "show", "--last", "15m", "--style", "compact", "--predicate",
+                      'eventMessage CONTAINS "UMCNATIVE mend"'], capture_output=True, text=True).stdout
+print("\n".join(x[-170:] for x in log.splitlines() if "mending" in x and "predicate" not in x))
 print(f"IOS APP {'OK' if not bad else 'PROBLEMS: ' + '; '.join(bad)}")
 sys.exit(1 if bad else 0)

@@ -160,24 +160,33 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
     private func failed(_ e: Error?) {
         let what = e?.localizedDescription ?? "couldn't play"
         if !wantPlay && wasReady && hold == nil { broken = true; return }
-        guard let u = url, wantPlay, OfflineStore.shared.localFile(for: u) == nil, tries < 4, wasReady || !online || Self.isConnection(e) else {
+        // a song that never started: twice more when it's unclear why (a break in the first moments is only "unknown error"),
+        // not at all when the server said it isn't there or it's in a form the phone can't play
+        let most = wasReady || !online || Self.isConnection(e) ? 6 : Self.isRefused(e) ? 0 : 2
+        guard let u = url, wantPlay, OfflineStore.shared.localFile(for: u) == nil, tries < most else {
             hold = nil
             return send(["error"], error: what)
         }
         mend(what)
     }
 
+    /// The error and what's under it, as (domain, code).
+    private static func chain(_ e: Error?) -> [(String, Int)] {
+        var x: NSError? = e as NSError?, out: [(String, Int)] = []
+        while let n = x, out.count < 5 { out.append((n.domain, n.code)); x = n.userInfo[NSUnderlyingErrorKey] as? NSError }
+        return out
+    }
+
     static func isConnection(_ e: Error?) -> Bool {
-        var x: NSError? = e as NSError?
-        for _ in 0..<4 {
-            guard let n = x else { return false }
-            if n.domain == NSURLErrorDomain {
-                return [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
-                        NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed].contains(n.code)
-            }
-            x = n.userInfo[NSUnderlyingErrorKey] as? NSError
-        }
-        return false
+        let codes = [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
+                     NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed]
+        return chain(e).contains { $0.0 == NSURLErrorDomain && codes.contains($0.1) }
+    }
+
+    private static func isRefused(_ e: Error?) -> Bool {
+        let web = [NSURLErrorFileDoesNotExist, NSURLErrorNoPermissionsToReadFile, NSURLErrorUserAuthenticationRequired, NSURLErrorBadURL, NSURLErrorUnsupportedURL]
+        let av = [AVError.Code.fileFormatNotRecognized.rawValue, AVError.Code.decoderNotFound.rawValue, AVError.Code.noLongerPlayable.rawValue]
+        return chain(e).contains { ($0.0 == NSURLErrorDomain && web.contains($0.1)) || ($0.0 == AVFoundationErrorDomain && av.contains($0.1)) }
     }
 
     private func mend(_ what: String, soon: Bool = false) {
@@ -188,10 +197,10 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
         }
         let n = tries, mine = turn
         tries += 1; waitingSince = nil
-        NSLog("UMCNATIVE mending (%d) at %.1f: %@", tries, hold?.t ?? 0, what)
+        NSLog("UMCNATIVE mending (%d) at %.1f (%@): %@", tries, hold?.t ?? 0, wasReady ? "had started" : "not started", what)
         send(["waiting"])
         web?.evaluateJavaScript("window.__umcNote && __umcNote('connection dropped, carrying on by itself (try \(tries))')")
-        again(u, mine, after: soon ? 0 : [1.0, 3, 8, 15][min(n, 3)], left: 300)
+        again(u, mine, after: soon ? 0 : [1.0, 3, 8, 15, 30][min(n, 4)], left: 300)
     }
 
     /// After `s` seconds, load it again; with no connection, wait for one first (up to 10 minutes: a tunnel, a dead spot).
