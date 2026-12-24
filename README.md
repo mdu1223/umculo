@@ -30,6 +30,7 @@
 - **Karaoke and visualiser.** Full-screen synced lyrics that fill as they're sung, or a visualiser that moves with the music.
 - **Listen together.** Start a room and share the code: everyone hears the same song at the same moment on their own phone, and anyone can add songs. Guests play the DJ's music but can't download into the DJ's library.
 - **On this phone.** Save a playlist, album, smart mix or DJ mix to your phone and it plays with no internet (the web app works offline; in the iPhone app, from 0.3, the app keeps the files itself and opens on *On this phone* when there's no connection). *Keep my newest mixes on this phone* (your account page) saves your newest 1–3 mixes by themselves, for no signal or load-shedding; older ones make way.
+- **What's new in a show.** A show's mixes are listed newest first with the day each came out. A dot marks the ones you haven't played, and the show's card says how many there are.
 - **A shaky connection.** The iPhone app (from 0.4) picks a song up where it was when the connection drops, or when it comes back after a tunnel or a dead spot, instead of skipping it.
 - **Data saver.** A switch per phone for mobile data: songs at 160 kbps, videos only when you turn them on, nothing loaded ahead.
 - **Share a moment.** From the player's menu: a link to the song, or to this moment in a mix (with the song playing there), for WhatsApp. The link opens Umculo at that spot; for a YouTube mix the YouTube link at that time is added for anyone else.

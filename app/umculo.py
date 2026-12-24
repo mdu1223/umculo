@@ -71,10 +71,11 @@ import security  # noqa: E402
 import jellyfin  # noqa: E402
 import cook  # noqa: E402
 import mixtidy  # noqa: E402
+import mixdates  # noqa: E402
 import likes  # noqa: E402
 
 # --------------------------------------------------------------------------- config
-VERSION = "4.9.2"
+VERSION = "4.10.0"
 E = os.environ.get
 CONFIG = {
     "port": int(E("PORT", "8095")),
@@ -2924,6 +2925,7 @@ def main():
     likes.init(sys.modules[__name__])
     video.init(sys.modules[__name__])
     songvideo.init(sys.modules[__name__])
+    mixdates.init(sys.modules[__name__])
     versions.init(sys.modules[__name__])
     loudness.init(sys.modules[__name__])
     chapters.init(sys.modules[__name__])

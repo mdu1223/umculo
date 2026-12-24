@@ -184,10 +184,16 @@ def song_picture(path):
     return None
 
 
+def year(y):
+    """(4.10.0) A file tagged with a whole date (20261011) showed that as its year."""
+    y = int(y or 0)
+    return (y // 10000 if y > 9999999 else y) or None
+
+
 def song(r, a=None):
     suffix = r["suffix"] or ""
     d = {"id": r["id"], "parent": r["album_id"], "isDir": False, "title": r["title"], "album": r["album"],
-         "artist": r["artist"], "track": r["track"] or None, "year": r["year"] or None, "genre": r["genre"] or None,
+         "artist": r["artist"], "track": r["track"] or None, "year": year(r["year"]), "genre": r["genre"] or None,
          "coverArt": r["id"] if (r["duration"] or 0) >= OWN_COVER else r["album_id"], "size": r["size"], "contentType": CTYPE.get(suffix, "audio/" + suffix),
          "suffix": suffix, "duration": int(r["duration"] or 0), "bitRate": r["bitrate"], "path": r["rel"],
          "discNumber": r["disc"] or None, "created": iso(r["created"]), "albumId": r["album_id"],
@@ -224,7 +230,7 @@ def genres(g):
 def album(r, a=None, plays=None):
     d = {"id": r["id"], "name": r["name"], "title": r["name"], "album": r["name"], "artist": r["artist"],
          "artistId": r["artist_id"], "coverArt": r["id"], "songCount": r["songs"], "duration": int(r["duration"] or 0),
-         "created": iso(r["created"]), "year": r["year"] or None, "genre": r["genre"] or None, "isDir": True,
+         "created": iso(r["created"]), "year": year(r["year"]), "genre": r["genre"] or None, "isDir": True,
          "parent": r["artist_id"], "isCompilation": bool(r["compilation"]),
          "artists": [{"id": r["artist_id"], "name": r["artist"]}], "displayArtist": r["artist"],
          "genres": [{"name": g} for g in genres(r["genre"])], "sortName": db.sort_name(r["name"])}

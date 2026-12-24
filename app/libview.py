@@ -77,14 +77,15 @@ def stats(fresh=False):
     return st
 
 
-def album_list(kind, n=12):
+def album_list(kind, n=12, left=None):
     r = nd("getAlbumList2", type=kind, size=n)
-    return [album_view(a) for a in ((r.get("albumList2") or {}).get("album") or [])]
+    return [{**album_view(a), "unplayed": (left or {}).get(a["id"], 0)} for a in ((r.get("albumList2") or {}).get("album") or [])]
 
 
 def home():
-    return {"stats": stats(), "newest": album_list("newest"), "frequent": album_list("frequent"),
-            "recent": album_list("recent"), "me": (me() or {}).get("name", "")}
+    left = core.mixdates.unplayed(me()) if core.builtin() else {}      # (4.10.0) shows with mixes you haven't played
+    return {"stats": stats(), "newest": album_list("newest", left=left), "frequent": album_list("frequent", left=left),
+            "recent": album_list("recent", left=left), "me": (me() or {}).get("name", "")}
 
 
 def artists():
@@ -114,10 +115,11 @@ def mixes():
     rows = srv.db.q(f"""SELECT album.*, MAX(song.created) AS latest, COUNT(song.id) AS n FROM song JOIN album ON album.id = song.album_id
                         WHERE substr(song.path, 1, ?) = ? AND {srv.lib_sql(me(), 'song.lib')}
                         GROUP BY album.id ORDER BY latest DESC LIMIT 200""", (len(root), root))
+    left = core.mixdates.unplayed(me())
     loose = {os.path.basename(root.rstrip("/")).lower(), "", "mixes", "podcasts"}
     return [{"id": r["id"], "name": "More mixes" if (r["name"] or "").lower() in loose else r["name"],
              "artist": "Mixes saved before shows had names" if (r["name"] or "").lower() in loose else r["artist"],
-             "year": r["year"] or 0, "songs": r["n"],
+             "year": srv.year(r["year"]) or 0, "songs": r["n"], "unplayed": left.get(r["id"], 0),
              "duration": r["duration"] or 0, "cover": r["id"], "latest": r["latest"] or 0} for r in rows]
 
 
@@ -166,6 +168,16 @@ def album(alid):
     songs = r.get("song") or []
     out = album_view(r)
     out["tracks"] = sorted([song_view(s) for s in songs], key=lambda s: (s["disc"], s["track"], s["title"]))
+    if core.builtin():                               # (4.10.0) a show of mixes: when each came out, which you haven't played
+        seen = core.mixdates.view(me()) if songs and any(core.within(locate(s.get("path") or "") or "/", core.CONFIG["mixes"]) for s in songs[:1]) else {}
+        if seen and all(t["id"] in seen for t in out["tracks"]):
+            for t in out["tracks"]:
+                v = seen[t["id"]]
+                t.update(out=v["out"], added=v["added"], played=v["played"])
+            out["show"] = True
+            out["unplayed"] = sum(not t["played"] for t in out["tracks"])
+            out["tracks"].sort(key=lambda t: t["title"])
+            out["tracks"].sort(key=lambda t: t["out"] or t["added"], reverse=True)       # the newest first
     out["size"] = sum(s["size"] for s in out["tracks"])
     files = [locate(s.get("path") or "") for s in songs]
     folder = os.path.dirname(files[0]) if files and files[0] else ""
@@ -321,6 +333,8 @@ def handle_post(path, b):
         return delete_playlist(m.group(1))
     if path == "/api/lib/delete":
         return delete(b.get("kind"), str(b.get("id") or ""))
+    if path == "/api/lib/played":                    # (4.10.0) every mix of a show: played
+        return {"ok": True, "marked": core.mixdates.mark(me() or core.users.admin_user() or core.users.OPEN, str(b.get("id") or ""))}
     if path == "/api/lib/share":
         if not core.users.is_admin():
             raise PermissionError("Only the admin can share")
