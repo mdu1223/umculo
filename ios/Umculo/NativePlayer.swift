@@ -86,7 +86,7 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
         case "load": load(b["url"] as? String ?? "")
         case "play":
             wantPlay = true
-            if broken { broken = false; mend("it stopped while paused", soon: true) }
+            if broken { broken = false; tries = 0; mend("it stopped while paused", soon: true) }
             try? AVAudioSession.sharedInstance().setActive(true); player.play(); updateInfo(); session.becomeActiveIfPossible { _ in }
         case "pause": wantPlay = false; player.pause(); send(["pause"])
         case "seek": seek(b["t"] as? Double ?? 0)
@@ -159,7 +159,8 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
     /// (`mend`). Otherwise the page is told (it says "couldn't play" and goes on), as before.
     private func failed(_ e: Error?) {
         let what = e?.localizedDescription ?? "couldn't play"
-        if !wantPlay && wasReady && hold == nil { broken = true; return }
+        // paused, also while it was being mended (nightly 12-24: the page was told "error", skipped and played the next song)
+        if !wantPlay && (wasReady || hold != nil) { broken = true; return }
         // a song that never started: twice more when it's unclear why (a break in the first moments is only "unknown error"),
         // not at all when the server said it isn't there or it's in a form the phone can't play
         let most = wasReady || !online || Self.isConnection(e) ? 6 : Self.isRefused(e) ? 0 : 2
@@ -196,6 +197,7 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
             let t = player.currentTime().seconds, d = item?.duration.seconds ?? .nan
             hold = (t.isFinite ? t : 0, d)
         }
+        item = nil      // done with this one: a late failure of it would start a second mend, which began the song again from 0
         let n = tries, mine = turn
         tries += 1; waitingSince = nil
         NSLog("UMCNATIVE mending (%d) at %.1f (%@): %@", tries, hold?.t ?? 0, wasReady ? "had started" : "not started", what)
@@ -210,6 +212,7 @@ final class NativePlayer: NSObject, WKScriptMessageHandler {
             guard let self = self, mine == self.turn else { return }
             if !self.online {
                 if left > 0 { return self.again(u, mine, after: 2, left: left - 1) }
+                if !self.wantPlay { self.broken = true; return }      // paused: tried again when you press play
                 self.hold = nil
                 return self.send(["error"], error: "no connection")
             }
