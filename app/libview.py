@@ -169,13 +169,15 @@ def album(alid):
     out = album_view(r)
     out["tracks"] = sorted([song_view(s) for s in songs], key=lambda s: (s["disc"], s["track"], s["title"]))
     if core.builtin():                               # (4.10.0) a show of mixes: when each came out, which you haven't played
-        seen = core.mixdates.view(me()) if songs and any(core.within(locate(s.get("path") or "") or "/", core.CONFIG["mixes"]) for s in songs[:1]) else {}
-        if seen and all(t["id"] in seen for t in out["tracks"]):
-            for t in out["tracks"]:
-                v = seen[t["id"]]
+        seen = core.mixdates.view(me()) if any(core.within(locate(s.get("path") or "") or "/", core.CONFIG["mixes"]) for s in songs) else {}
+        for t in out["tracks"]:
+            v = seen.get(t["id"])
+            if v:
                 t.update(out=v["out"], added=v["added"], played=v["played"])
+        # an album holding songs as well as a mix keeps its order, but its card counts the mix: the mix is marked here too
+        out["unplayed"] = sum(t.get("played") is False for t in out["tracks"])
+        if seen and all(t["id"] in seen for t in out["tracks"]):
             out["show"] = True
-            out["unplayed"] = sum(not t["played"] for t in out["tracks"])
             out["tracks"].sort(key=lambda t: t["title"])
             out["tracks"].sort(key=lambda t: t["out"] or t["added"], reverse=True)       # the newest first
     out["size"] = sum(s["size"] for s in out["tracks"])

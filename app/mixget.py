@@ -31,6 +31,8 @@ WANT_SAVE = set()             # mix keys whose video is to be kept (asked before
 CHUNK = 10 * 1024 * 1024      # asked for in 10 MB pieces, as yt-dlp does (one long request gets slowed down)
 WAIT = 60                     # how long a request waits for a part of the mix that hasn't arrived yet
 KEEP = 3 * 3600               # a finished download's working copy is kept this long after it was last read
+# only the site asking for a pause: a private or age-limited video says "Sign in" too, and never answers
+PAUSE = re.compile(r"not a bot|HTTP Error 429|Too Many Requests", re.I)
 BOT = re.compile(r"confirm you.re not a bot|Sign in to confirm|HTTP Error 429", re.I)
 NET = re.compile(r"Failed to resolve|name resolution|Name or service not known|timed? ?out|Connection (reset|refused|aborted)|"
                  r"Network is unreachable|No route to host|Remote end closed|RemoteDisconnected|IncompleteRead|EOF occurred|"

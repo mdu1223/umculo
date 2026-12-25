@@ -1,5 +1,5 @@
 // v4.10.0: a show's mixes with their dates, newest first, a dot on the ones not played, and the count on the show's card.
-// Needs three mixes in <state>/data/Music/meta_podcasts/Deep Show (see the commit). Usage: node test/ui_mixdates.js OUT BASE user pass
+// Needs three mixes in <state>/data/Music/meta_podcasts/Deep Show (see the commit). Also an album "Both" (one artist): a song in Umculo/Both, a mix in meta_podcasts/Both. Usage: node test/ui_mixdates.js OUT BASE user pass
 const { chromium, devices } = require('playwright');
 (async () => {
   const [out, base, user, pass] = process.argv.slice(2);
@@ -27,11 +27,19 @@ const { chromium, devices } = require('playwright');
   if (r[1]?.[2] || !r[0]?.[2]) probs.push('a played mix loses its dot, the others keep it: ' + JSON.stringify(r));
   if (await p.evaluate(() => document.querySelectorAll('#sheet .sw-front .undot.half').length) !== 1) probs.push('a started mix should have half a dot');
   await p.screenshot({ path: out + '/mixdates-after.png' });
+  // (nightly 25 Dec) listened to from its page or its download: your copy of it loses its dot too
+  await p.evaluate(async () => { playedFor = {mix_url: 'https://x.example/three', title: 'Mix Three', duration: 1300, _played: 600}; reportListen();
+    await new Promise(z => setTimeout(z, 1000)); await openLibAlbum(libAlbum.id); }); await p.waitForTimeout(1200);
+  r = await rows(); if (r[0]?.[0] !== 'Mix Three' || r[0][2]) probs.push('a mix played from its page is still marked as not played: ' + JSON.stringify(r));
   await p.evaluate(() => [...document.querySelectorAll('#sheet .btn')].find(x => /Mark all as played/.test(x.textContent)).click()); await p.waitForTimeout(2500);
   r = await rows(); if (r.some(x => x[2])) probs.push('dots left after Mark all as played: ' + JSON.stringify(r));
   await p.evaluate(() => closeSheet()); await p.waitForTimeout(800);
   if (await badge() !== 'none') probs.push('the card still has its count: ' + await badge());
   const song = await p.evaluate(async () => { const a = (await api('/api/lib')).newest.find(x => /DaKAR/.test(x.name)); await openLibAlbum(a.id); return document.querySelectorAll('#sheet .undot, #sheet .mixday').length + ' ' + $('#sheet .rhead').textContent; });
   if (!song.startsWith('0 ') || !/songs/.test(song)) probs.push('an ordinary album changed: ' + song);
+  const both = await p.evaluate(async () => { const a = (await api('/api/lib/mixes')).mixes.find(x => x.name === 'Both'); if (!a) return 'missing'; await openLibAlbum(a.id);
+    return [a.unplayed, document.querySelectorAll('#sheet .sw-front .undot').length, document.querySelectorAll('#sheet .sw-front').length, /Mark all as played/.test($('#sheet').textContent)].join(); });
+  if (both !== '1,1,2,true') probs.push('an album with a song and a mix: ' + both);
+  await p.screenshot({ path: out + '/mixdates-both.png' });
   console.log('UI MIXDATES ' + (probs.length ? 'PROBLEMS\n' + probs.join('\n') : 'OK')); await b.close();
 })();
