@@ -25,6 +25,7 @@ import urllib.request
 
 core = None
 LOCK = threading.Lock()
+SAVE_LOCK = threading.Lock()
 SRC = {}                 # audio path -> {"page": url, "at": time}   ("page": "" = searched, nothing found)
 URLS = {}                # page -> (direct url, headers, expires)
 SAVING = {}              # audio path -> {"state", "message", "progress"}
@@ -73,12 +74,11 @@ def load():
 
 
 def save_src():
-    with LOCK:
-        data = dict(SRC)
-    tmp = src_file() + ".tmp"
-    with open(tmp, "w") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, src_file())
+    """Two mixes filed in the same second shared one temp file: the second's download was marked as failed (24 Dec)."""
+    with SAVE_LOCK:                                # and one at a time, so an older list never lands on a newer one
+        with LOCK:
+            data = dict(SRC)
+        core._save_json("mixsources.json", data)
 
 
 def sidecar(path):

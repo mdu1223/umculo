@@ -37,6 +37,7 @@ if python3 test/unit_clientlog.py >/dev/null 2>&1; then echo "PASS clientlog"; e
 if python3 test/unit_song_cover.py >/dev/null 2>&1; then echo "PASS song-cover"; else echo "FAIL song-cover"; python3 test/unit_song_cover.py | tail -8; FAIL=1; fi
 if python3 test/unit_internet_stream.py >/dev/null 2>&1; then echo "PASS internet-stream"; else echo "FAIL internet-stream"; python3 test/unit_internet_stream.py | tail -8; FAIL=1; fi
 if python3 test/unit_mixdates.py >/dev/null 2>&1; then echo "PASS mixdates"; else echo "FAIL mixdates"; python3 test/unit_mixdates.py | tail -8; FAIL=1; fi
+if python3 test/unit_nightly1225.py >/dev/null 2>&1; then echo "PASS nightly-25-dec"; else echo "FAIL nightly-25-dec"; python3 test/unit_nightly1225.py | tail -8; FAIL=1; fi
 if python3 test/unit_ios_shell.py >/dev/null 2>&1; then echo "PASS ios-shell"; else echo "FAIL ios-shell"; python3 test/unit_ios_shell.py | tail -8; FAIL=1; fi
 if python3 test/unit_mixtidy_radio.py >/dev/null 2>&1; then echo "PASS mixtidy-radio"; else echo "FAIL mixtidy-radio"; python3 test/unit_mixtidy_radio.py | tail -8; FAIL=1; fi
 if python3 test/unit_stream_start.py >/dev/null 2>&1; then echo "PASS stream-start"; else echo "FAIL stream-start"; python3 test/unit_stream_start.py | tail -8; FAIL=1; fi

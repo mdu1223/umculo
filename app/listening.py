@@ -30,6 +30,11 @@ def listen(b):
     played = float(b.get("played") or 0)
     if played < 30 and played < float(b.get("duration") or 0) * 0.5:
         return {"counted": False}                     # skips aren't plays
+    if kind == "mix":                                 # played from its page or its download: your copy of it was played
+        sid = core.links.library_mix(str(b.get("url") or ""), str(b.get("title") or ""))["nd_id"] if core.builtin() else ""
+        if not sid:
+            return {"counted": False}
+        kind = "lib"
     if kind == "lib":
         if core.builtin():
             core.server.scrobble(me(), sid, None, True)
