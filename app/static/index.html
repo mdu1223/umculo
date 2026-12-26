@@ -912,6 +912,15 @@ button, nav.tabs, .gchip, .qk, .tile, .mxc, .tplay{-webkit-user-select:none;user
 /* the mix of the day's "why" line was orange text straight on the picture: a dark pill keeps it readable */
 .mx-hero-why{display:inline-block;max-width:100%;padding:3px 9px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+/* the mix of the day on a phone: as tall as its picture, or taller when its text and buttons need it (at iPhone width the
+   buttons take two lines, and the "why" line and the top of the title were cut off) */
+@media (max-width:999px){
+  .mx-hero{display:flex;align-items:flex-end;aspect-ratio:auto;max-height:none}
+  .mx-hero::before{content:"";flex:none;width:0;padding-top:min(56.25%,420px)}
+  .mx-hero-in{position:relative;flex:1;min-width:0}
+}
+/* a message sits over the phone player's pause button for 3 s: taps go through it */
+.toast{pointer-events:none}
 /* "Your listening": its second line took the muted grey of other cards, unreadable on the purple */
 .wrap-card .t, .wrap-card .s{color:#fff}
 /* the phone player: in Safari (not added to the Home Screen) the visible height is about 180 px less than 100vh, and the
