@@ -234,6 +234,7 @@ Screen tests:
 - The current set, all must pass: `ui_youtube`, `ui_player`, `ui_together`, `ui_video`, `ui_life`,
   `ui_mixes`, `ui_mixes2`, `ui_mixes3`, `ui_desktop`, `ui_level`, `ui_playlists`, `ui_mixlib`,
   `ui_download`, `ui_mixsongs`, `ui_report`, `ui_hls` (all five after `v27_player.py`); `ui_mixes3` and `ui_signins` (args: a new admin's name and password) on a fresh server (no setup). `ui_mixretry` after `v27_player.py` (nightly PR #7). `ui_appbridge` (args: user, password; no setup). `ui_ytsignin` (no setup). `ui_life` needs `GIGS_API=http://127.0.0.1:<port+3000>`.
+- `ui_mixhero` (args: user, password; no setup): the big mix at the top of Mixes shows whole at phone widths; messages let taps through.
 - `ui_v06`–`ui_v23`, `ui_search`, `ui_shots`, `ui_movein` are from 2.x and out of date.
 - Run screen tests one after another, not while `run_api_tests.sh` runs: they share test ports.
 - In a Playwright helper that takes arguments, pass them through (`p.evaluate(f, arg)`); dropping them
