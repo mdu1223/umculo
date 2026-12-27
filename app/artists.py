@@ -8,6 +8,7 @@ Albums: "Get the album" fetches every song of an album, the same way playlist im
 without making a playlist (the songs land in your library under the artist).
 """
 import datetime
+import json
 import re
 import threading
 import time
@@ -35,9 +36,10 @@ def dz(path, ttl=3600):
 
 
 def save():
-    with LOCK:
-        data = {"follows": dict(FOLLOWS), "releases": RELEASES[:200]}
-    core._save_json("artists.json", data)
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps({"follows": FOLLOWS, "releases": RELEASES[:200]}))
+    core._save_json("artists.json", copy)
 
 
 def recent(date):

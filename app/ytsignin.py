@@ -208,9 +208,10 @@ def remove():
 
 
 def save():
-    with LOCK:
-        data = dict(STATE)
-    core._save_json("ytsignin.json", data)
+    def copy():
+        with LOCK:
+            return dict(STATE)
+    core._save_json("ytsignin.json", copy)
 
 
 def need_admin():

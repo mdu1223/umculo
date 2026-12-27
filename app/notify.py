@@ -41,12 +41,10 @@ def load():
 
 
 def save():
-    with LOCK:
-        data = json.dumps(PREFS)
-    tmp = path("notify.json") + ".tmp"
-    with open(tmp, "w") as fh:
-        fh.write(data)
-    os.replace(tmp, path("notify.json"))
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps(PREFS))
+    core._save_json("notify.json", copy)
 
 
 def uid():

@@ -563,6 +563,20 @@ def retire(did, old):
     (nightly 12-18) An MP3 made from the old copy is set aside too: the upgrade makes its new MP3 under the same name,
     and ffmpeg rewrote the file a player was in the middle of."""
     was = os.path.join(cache_dir(), "was." + os.path.basename(old)[4:])
+    with SWAP:
+        keep = _retire(did, old, was)
+    t = threading.Timer(KEEP_PLAYING_S, lambda: [os.remove(f) for f in keep.values() if os.path.exists(f)]
+                        + [MOVED.pop(k, None) for k, f in keep.items() if MOVED.get(k) == f])
+    t.daemon = True
+    t.start()
+    return was
+
+
+SWAP = threading.Lock()         # (4.10.1) a play that starts while its file is set aside must note the new name
+MOVED = {}                      # a file set aside: old name -> new name
+
+
+def _retire(did, old, was):
     os.replace(old, was)
     keep = {old: was}
     for key, (path, at) in list(PLAYING.items()):
@@ -576,11 +590,8 @@ def retire(did, old):
             PLAYING[key] = (keep[path], at)
     if SENT.get(did, ("",))[0] in keep:
         SENT[did] = (keep[SENT[did][0]],) + tuple(SENT[did][1:])
-    keep = list(keep.values())
-    t = threading.Timer(KEEP_PLAYING_S, lambda: [os.remove(f) for f in keep if os.path.exists(f)])
-    t.daemon = True
-    t.start()
-    return was
+    MOVED.update(keep)
+    return keep
 
 
 def playing_copy(did, max_kbps=0):
@@ -619,8 +630,12 @@ def deliver(did, max_kbps=0, raw=False):
     src = local if local and os.path.exists(local) else fetch_stream(did)
     out = _deliver(did, src, max_kbps, raw)
     origin = "Your library" if src == local else FROM.get(did) or "Internet"
-    SENT[did] = (out, origin if out == src else f"{origin}, converted from {core.file_quality(src)[1].replace(' ?', '').strip()}")
-    PLAYING[(did, max_kbps)] = (out, time.time())
+    note = origin if out == src else f"{origin}, converted from {core.file_quality(src)[1].replace(' ?', '').strip()}"
+    with SWAP:
+        if not os.path.exists(out) and MOVED.get(out):
+            out = MOVED[out]                         # the better copy came in just now: this play keeps the file it was given
+        SENT[did] = (out, note)
+        PLAYING[(did, max_kbps)] = (out, time.time())
     return out
 
 
@@ -666,7 +681,7 @@ def trim_cache():
     files = []
     for f in os.listdir(cache_dir()):
         p = os.path.join(cache_dir(), f)
-        if os.path.isfile(p):
+        if os.path.isfile(p) and not (".part" in f and time.time() - os.path.getmtime(p) < 3600):   # (4.10.1) being made
             files.append((os.path.getmtime(p), os.path.getsize(p), p))
     files.sort()
     total = sum(f[1] for f in files)

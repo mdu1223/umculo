@@ -52,19 +52,17 @@ def log(*a):
 
 # --------------------------------------------------------------------------- storage
 def save():
-    with LOCK:
-        data = {"users": dict(USERS), "house": dict(HOUSE), "approvals": dict(APPROVALS), "security": dict(core.security.SETTINGS)}
-    core._save_json("users.json", data)
-    try:
-        os.chmod(os.path.join(core.CONFIG["config"], "users.json"), 0o600)
-    except OSError:
-        pass
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps({"users": USERS, "house": HOUSE, "approvals": APPROVALS, "security": core.security.SETTINGS}))
+    core._save_json("users.json", copy, 0o600)
 
 
 def save_sessions():
-    with LOCK:
-        data = dict(SESSIONS)
-    core._save_json("sessions.json", data)
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps(SESSIONS))
+    core._save_json("sessions.json", copy)
 
 
 def hash_pw(pw, salt=None):
@@ -212,6 +210,22 @@ def by_name(name):
         return next((u for u in USERS.values() if u["username"].lower() == (name or "").lower()), None)
 
 
+def renew():
+    """(4.10.1) Using Umculo keeps you signed in: the 60 days count from the last day you used it (Mdu, 27 Dec).
+    -> this request's session token when its cookie should be sent again (at most once a day), else ""."""
+    tok = getattr(LOCAL, "session", "") or ""
+    LOCAL.session = ""
+    if not tok:
+        return ""
+    with LOCK:
+        s = SESSIONS.get(hashlib.sha256(tok.encode()).hexdigest())      # gone: signed out during this request
+        if not s or time.time() - s["at"] < 86400:
+            return ""
+        s["at"] = time.time()
+    save_sessions()
+    return tok
+
+
 def resolve(handler):
     """-> the user for this request (or None). Also accepts the admin login of older setups."""
     cookie = handler.headers.get("Cookie") or ""
@@ -223,6 +237,7 @@ def resolve(handler):
             u = USERS.get(s["user"]) if s else None
         if u and not u.get("disabled") and time.time() - s["at"] < SESSION_DAYS * 86400 and core.security.session_ok(u, s):
             LOCAL.dev = s.get("dev")
+            LOCAL.session = m.group(1)
             if time.time() - (u.get("last_seen") or 0) > 300:
                 u["last_seen"] = time.time()
                 core.security.used(u, s.get("dev"))
@@ -912,12 +927,11 @@ def ask(u, path, body):
 def decide(aid, yes, handler):
     with LOCK:
         a = APPROVALS.get(aid)
-    if not a or a["state"] != "waiting":
-        raise LookupError("Already decided")
-    with LOCK:
+        if not a or a["state"] != "waiting":
+            raise LookupError("Already decided")
         u = USERS.get(a["user"])
-    a["state"] = "approved" if yes else "declined"
-    a["decided"] = time.time()
+        a["state"] = "approved" if yes else "declined"      # (4.10.1) in one go: two quick taps got the song twice
+        a["decided"] = time.time()
     save()
     if yes and u:
         prev = current()

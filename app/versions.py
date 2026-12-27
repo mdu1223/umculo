@@ -50,7 +50,7 @@ def candidates(artist, title, duration=0, n=3):
     try:
         hits = core.deezer_search(f"{a} {t}", 10)
     except Exception:  # noqa: BLE001
-        return None
+        return []                        # (4.10.1) was None: one unanswered search ended the whole check
     scored = []
     for h in hits:
         if not h.get("preview") or norm(t) not in norm(h["title"]) or norm(a) not in norm(h["artist"]):

@@ -56,10 +56,10 @@ def load():
 
 
 def save():
-    with LOCK:
-        data = json.dumps(PREFS)
-    with open(prefs_path(), "w") as fh:
-        fh.write(data)
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps(PREFS))
+    core._save_json("mixfeed.json", copy)
 
 
 def norm(t):

@@ -16,6 +16,7 @@ import concurrent.futures as cf
 import datetime
 import os
 import random
+import json
 import re
 import threading
 import time
@@ -80,9 +81,10 @@ def dz(path):
 
 
 def save():
-    with LOCK:
-        data = [{k: v for k, v in r.items()} for r in RECIPES.values()]
-    core._save_json("recipes.json", data)
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps(list(RECIPES.values())))
+    core._save_json("recipes.json", copy)
 
 
 def item(d, why, album=None):

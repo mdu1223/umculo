@@ -393,16 +393,25 @@ def rename(i, new):
     return {"ok": True, "id": pid(dest), "navidrome": nd}
 
 
+def songs_of(c):
+    """The files a playlist holds: from its own file, or (before that's written) from the job that's making it.
+    (4.10.1) For deleting and its preview alike: the preview said 0 songs and Delete removed them."""
+    entries = core.m3u_entries(c["path"]) if os.path.isfile(c["path"]) else []
+    for j in jobs_for(c["path"]):
+        if not entries:
+            with core.JOB_LOCK:
+                entries = [t.get("new_file") or t.get("file") for t in j["tracks"] if t.get("new_file") or t.get("file")]
+    return entries
+
+
 def delete(i, songs=False):
     c = by_id(i)
     removed = 0
-    entries = core.m3u_entries(c["path"]) if os.path.isfile(c["path"]) else []
+    entries = songs_of(c)
     for j in jobs_for(c["path"]):
         j["cancel"] = True
         with core.JOB_LOCK:
             core.JOBS.pop(j["id"], None)
-            if not entries:
-                entries = [t.get("new_file") or t.get("file") for t in j["tracks"] if t.get("new_file") or t.get("file")]
     core.save_jobs()
     fol = follow_for(c["path"])
     if fol:
@@ -431,7 +440,7 @@ def delete(i, songs=False):
 def delete_preview(i):
     """How many songs would really be deleted (those no other playlist uses)."""
     c = by_id(i)
-    entries = core.m3u_entries(c["path"]) if os.path.isfile(c["path"]) else []
+    entries = songs_of(c)
     only = [e for e in dict.fromkeys(entries) if os.path.exists(e) and not used_elsewhere(e, c["path"])]
     return {"songs": len(entries), "only_here": len(only),
             "size": sum(os.path.getsize(e) for e in only if os.path.exists(e))}

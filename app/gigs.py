@@ -136,6 +136,7 @@ def check(user_id, message=True):
     g = gigs_for(user_id)
     STATE["checked"][user_id] = time.time()
     if message:
+        STATE.setdefault("told", {})[user_id] = time.time()      # (4.10.1) looking at the page doesn't count: who looked daily never got a message
         tell(user_id, g)
     return g
 
@@ -145,7 +146,7 @@ def loop():
     while True:
         for user_id in list(core.notify_people.PREFS):
             p = core.notify_people.prefs(user_id)
-            if (p.get("country") or p.get("lat") is not None) and time.time() - STATE["checked"].get(user_id, 0) > 86400:
+            if (p.get("country") or p.get("lat") is not None) and time.time() - STATE.get("told", {}).get(user_id, 0) > 86400:
                 try:
                     core.subsonic.as_person(core.users.USERS.get(user_id) or core.users.admin_user(), check, user_id)
                 except Exception as ex:  # noqa: BLE001

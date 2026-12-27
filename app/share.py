@@ -43,9 +43,10 @@ def h(tok):
 
 
 def save_tokens():
-    with LOCK:
-        data = list(TOKENS.values())
-    core._save_json("tokens.json", data)
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps(list(TOKENS.values())))
+    core._save_json("tokens.json", copy)
 
 
 def new_token(name):
@@ -365,9 +366,10 @@ def recognize(audio):
 
 # --------------------------------------------------------------------------- followed playlists
 def save_follows():
-    with LOCK:
-        data = list(FOLLOWS.values())
-    core._save_json("follows.json", data)
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps(list(FOLLOWS.values())))
+    core._save_json("follows.json", copy)
 
 
 def list_for(url):

@@ -460,9 +460,10 @@ def after_filing(req, final):
 
 # --------------------------------------------------------------------------- subscriptions
 def save_subs():
-    with LOCK:
-        data = list(SUBS.values())
-    core._save_json("subscriptions.json", data)
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps(list(SUBS.values())))
+    core._save_json("subscriptions.json", copy)
 
 
 def subscribe(show, latest=False, owner=None, video=False):
@@ -1061,12 +1062,12 @@ def delete_library_mix(b):
     if not any(core.within(path, root) for root in core.users.roots_for(core.users.current())):
         raise PermissionError("Only your own music can be deleted")       # separate libraries: a shared mix isn't yours
     with LOCK:
-        ids = [f["id"] for f in FINDS.values() if f.get("file") == path and core.users.mine(f)]
+        runs = [f for f in FINDS.values() if f.get("file") == path and core.users.mine(f)]
         pages = {(f.get("entry") or {}).get("page") for f in FINDS.values() if f.get("file") == path}
     pages.add((core.video.SRC.get(path) or {}).get("page"))
-    for fid in ids:
-        stop_find(fid)
-        cancel_gets(FINDS.get(fid))
+    for f in runs:
+        stop_find(f["id"])
+        cancel_gets(f)                               # (4.10.1) stop_find forgets the run: asked again, there was nothing to stop
     for page in pages - {None, ""}:
         core.mixget.forget(page)                     # and its download (Download and play)
     gone = 0

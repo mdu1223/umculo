@@ -326,18 +326,22 @@ def find(row):
     return known(path)
 
 
-FILLING = set()
+FILLING = {}                        # path -> not again before
+FILL_AGAIN = 6 * 3600
 
 
 def fill(path, page):
-    if path in FILLING:
+    """The channel's name, for a video found before it was kept. (4.10.1) No answer: again after a few hours, not only
+    after a restart (the player asks every few seconds, so not at once)."""
+    if time.time() < FILLING.get(path, 0):
         return
-    FILLING.add(path)
+    FILLING[path] = time.time() + FILL_AGAIN
 
     def go():
         m = meta(page)
         if m:
             remember(path, vtitle=m.get("title", ""), vchannel=m.get("channel", "") or "YouTube")
+            FILLING.pop(path, None)
     POOL.submit(go)
 
 

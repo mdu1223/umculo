@@ -97,9 +97,18 @@ def set_state(r, b):
     r["ver"] += 1
 
 
+DOUBLE_TAP = 5                      # seconds: the same person adding the same song again
+
+
 def add(r, b):
     it = clean_item(b.get("item") or {})
     _uid, name = me()
+    same = lambda x: (x.get("nd_id"), x.get("deezer_id")) == (it.get("nd_id"), it.get("deezer_id"))
+    last = r["added"][-1] if r["added"] else {}
+    if last.get("by") == name and last.get("title") == it.get("title", "") and time.time() - last.get("at", 0) < DOUBLE_TAP:
+        for k, x in enumerate(r["queue"]):
+            if same(x):
+                return k                             # (4.10.1) a double tap: it's in the queue already
     at = r["i"] + 1 if b.get("next") else len(r["queue"])
     r["queue"].insert(at, it)
     r.setdefault("pending", []).append(it)

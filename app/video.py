@@ -394,10 +394,13 @@ def save_songs(ids):
 
 def run_all():
     """One video at a time, so the server and the internet line stay usable."""
+    ended = False
     try:
         while True:
             with LOCK:
                 if not ALL["queue"]:
+                    ALL["running"], ALL["current"], ended = False, "", True      # (4.10.1) under the lock: a video added now starts a new run
+                    done, failed, none = ALL["done"], ALL["failed"], ALL["none"]
                     break
                 job = ALL["queue"].pop(0)
                 ALL["current"] = job["title"]
@@ -422,9 +425,12 @@ def run_all():
                 ALL["errors"].append(f"{job['title'][:60]}: {(SAVING.get(job['path']) or {}).get('message', '')[:120]}")
             time.sleep(5)
     finally:
-        ALL["running"], ALL["current"] = False, ""
-        if ALL["done"] or ALL["failed"]:
-            core.log(f"videos: {ALL['done']} saved, {ALL['failed']} failed, {ALL['none']} without a video found")
+        if not ended:                                # stopped by an error
+            with LOCK:
+                ALL["running"], ALL["current"] = False, ""
+                done, failed, none = ALL["done"], ALL["failed"], ALL["none"]
+        if done or failed:
+            core.log(f"videos: {done} saved, {failed} failed, {none} without a video found")
 
 
 def save(sid):

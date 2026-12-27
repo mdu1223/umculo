@@ -308,12 +308,14 @@ def scan(full=False):
     t0 = time.time()
     try:
         libs = ensure_libraries()
-        seen, pl_files = set(), []
+        seen, pl_files, away = set(), [], []
         known = {r["path"]: (r["mtime"], r["size"]) for r in q("SELECT path, mtime, size FROM song")}
         batch = []
         for lib in libs:
             root = lib["path"]
             if not os.path.isdir(root):
+                away.append(root)                    # (4.10.1) not there now (a drive that's off): keep its songs in the library
+                core.log("scan: the folder isn't there, its songs stay:", root)
                 continue
             for path, kind in walk(root):
                 if kind == "playlist":
@@ -338,7 +340,7 @@ def scan(full=False):
                     write_songs(batch)
                     batch = []
         write_songs(batch)
-        gone = [p for p in known if p not in seen]
+        gone = [p for p in known if p not in seen and not any(core.within(p, r) for r in away)]
         for i in range(0, len(gone), 500):
             chunk = gone[i:i + 500]
             x(f"DELETE FROM song WHERE path IN ({','.join('?' * len(chunk))})", chunk)

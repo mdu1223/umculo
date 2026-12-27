@@ -45,13 +45,10 @@ def load():
 
 
 def save():
-    with LOCK:
-        data = json.dumps(DATA)
-    tmp = path() + ".tmp"
-    with open(tmp, "w") as fh:
-        fh.write(data)
-    os.replace(tmp, path())
-    os.chmod(path(), 0o600)
+    def copy():
+        with LOCK:
+            return json.loads(json.dumps(DATA))
+    core._save_json("alarms.json", copy, 0o600)
 
 
 def uid():

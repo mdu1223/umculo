@@ -75,7 +75,7 @@ import mixdates  # noqa: E402
 import likes  # noqa: E402
 
 # --------------------------------------------------------------------------- config
-VERSION = "4.10.0"
+VERSION = "4.10.1"
 E = os.environ.get
 CONFIG = {
     "port": int(E("PORT", "8095")),
@@ -1487,8 +1487,10 @@ SAVE_LOCKS = {}
 SAVE_LOCKS_GUARD = threading.Lock()
 
 
-def _save_json(name, data):
-    """Write a state file atomically. One writer per file at a time, each with its own temp file."""
+def _save_json(name, data, mode=None):
+    """Write a state file atomically. One writer per file at a time, each with its own temp file.
+    (4.10.1) data can be a function that takes the copy: it's called when this writer's turn has come, so the file always
+    ends up with the newest state. A copy taken earlier could be written last (a deleted recipe came back)."""
     with SAVE_LOCKS_GUARD:
         lock = SAVE_LOCKS.setdefault(name, threading.Lock())
     with lock:
@@ -1496,8 +1498,12 @@ def _save_json(name, data):
         tmp = f"{p}.{threading.get_ident()}.tmp"
         try:
             os.makedirs(CONFIG["config"], exist_ok=True)
+            if callable(data):
+                data = data()
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(data, fh)
+            if mode is not None:
+                os.chmod(tmp, mode)
             os.replace(tmp, p)
         except Exception as e:  # noqa: BLE001
             log("could not save", name, e)
@@ -2447,6 +2453,10 @@ class Handler(BaseHTTPRequestHandler):
             dtok = obj.pop("_device")                # this browser's device (approved devices, remembered 2-step)
             if dtok:
                 cookies.append(f"umc_d={dtok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={400 * 86400}{secure}")
+        if not any(c.startswith("umc_s=") for c in cookies):
+            tok = users.renew()                      # (4.10.1) used today: the 60 days start again
+            if tok:
+                cookies.append(f"umc_s={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={users.SESSION_DAYS * 86400}{secure}")
         if cookies:
             headers["Set-Cookie"] = cookies
         self.send_bytes(json.dumps(obj).encode(), "application/json", code, headers)
@@ -2473,6 +2483,7 @@ class Handler(BaseHTTPRequestHandler):
     def authed(self):
         users.LOCAL.user = None
         users.LOCAL.play_only = False              # set by a play-only stream key (cast.user_for_key)
+        users.LOCAL.session = ""
         h = self.headers.get("Authorization") or ""
         tok = h[7:].strip() if h.startswith("Bearer ") else \
             urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("token", [""])[0]
