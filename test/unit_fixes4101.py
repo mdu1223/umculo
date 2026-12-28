@@ -145,7 +145,7 @@ def away():
     with Patch((musicdb, "ensure_libraries", lambda: [{"id": 1, "path": T + "/music"}, {"id": 2, "path": T + "/usb"}]),
                (musicdb, "q", lambda sql, *a, **k: [{"path": T + "/usb/song.mp3", "mtime": 1, "size": 1}, {"path": T + "/music/old.mp3", "mtime": 1, "size": 1}]),
                (musicdb, "x", lambda sql, chunk=(): gone.setdefault("p", []).extend(chunk)), (musicdb, "walk", lambda r: []),
-               (musicdb, "write_songs", lambda b: None), (musicdb, "rebuild", lambda: None), (musicdb, "sync_playlists", lambda p: None), (musicdb, "mixes_playlist", lambda: None)):
+               (musicdb, "write_songs", lambda b: None), (musicdb, "rebuild", lambda: None), (musicdb, "sync_playlists", lambda *a: None), (musicdb, "mixes_playlist", lambda: None)):
         musicdb.scan()
     return True if gone.get("p") == [T + "/music/old.mp3"] else gone
 
