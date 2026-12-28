@@ -812,6 +812,8 @@ def remove_person(uid, delete_music=False):
         log("Navidrome cleanup failed:", e)
     if delete_music and HOUSE["mode"] == "separate":
         shutil.rmtree(folder(u), ignore_errors=True)
+        if builtin():
+            core.musicdb.drop_library(folder(u))
     shutil.rmtree(os.path.join(core.CONFIG["config"], "people", u["username"]), ignore_errors=True)
     with LOCK:
         USERS.pop(uid, None)
@@ -819,6 +821,8 @@ def remove_person(uid, delete_music=False):
             SESSIONS.pop(h, None)
     save()
     save_sessions()
+    if builtin():
+        core.musicdb.request_scan()                  # their albums and artists go from the lists
     log(f"removed {u['name']}" + (" and their music" if delete_music else ""))
     return {"ok": True}
 

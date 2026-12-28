@@ -126,7 +126,9 @@ def ensure_libraries():
                 want.append((None, f"{u['name']}'s music", os.path.join(fam, u["username"]), u["id"]))
     with LOCK:
         for lid, name, path, owner in want:
-            row = DB.execute("SELECT id FROM library WHERE path=?", (path,)).fetchone()
+            row = DB.execute("SELECT id, owner FROM library WHERE path=?", (path,)).fetchone()
+            if row and owner and row["owner"] != owner:        # (nightly 12-28) a new account with a removed person's name: its folder, its library
+                DB.execute("UPDATE library SET name=?, owner=? WHERE id=?", (name, owner, row["id"]))
             if not row:
                 if lid:
                     DB.execute("INSERT OR REPLACE INTO library (id, name, path, owner) VALUES (?,?,?,?)", (lid, name, path, owner))
@@ -134,6 +136,18 @@ def ensure_libraries():
                     DB.execute("INSERT INTO library (name, path, owner) VALUES (?,?,?)", (name, path, owner))
         DB.commit()
     return [dict(r) for r in q("SELECT * FROM library ORDER BY id")]
+
+
+def drop_library(path):
+    """(nightly 12-28) A person was removed with their music: their songs go too. To a scan their folder is only away (a drive
+    that's off), and it would keep the songs for ever."""
+    with LOCK:
+        row = DB.execute("SELECT id FROM library WHERE path=? AND owner != ''", (path,)).fetchone()
+        if not row or os.path.isdir(path):
+            return
+        DB.execute("DELETE FROM song WHERE lib=?", (row["id"],))
+        DB.execute("DELETE FROM library WHERE id=?", (row["id"],))
+        DB.commit()
 
 
 def libraries_for(u):
@@ -346,7 +360,7 @@ def scan(full=False):
             x(f"DELETE FROM song WHERE path IN ({','.join('?' * len(chunk))})", chunk)
         SCAN["removed"] = len(gone)
         rebuild()
-        sync_playlists(pl_files)
+        sync_playlists(pl_files, away)
         try:
             mixes_playlist()
         except Exception:  # noqa: BLE001
@@ -460,8 +474,9 @@ def merge_split_albums():
             DB.executemany("UPDATE song SET albumartist=?, albumartist_id=?, album_id=? WHERE id=?", moves)
 
 
-def sync_playlists(files):
-    """Playlist files (yours, Spotify's, imports, each person's) become playlists of their owner."""
+def sync_playlists(files, away=()):
+    """Playlist files (yours, Spotify's, imports, each person's) become playlists of their owner.
+    (nightly 12-28) One in a folder that's away now stays, like its songs: it came back without its sharing and description."""
     mixes = core.CONFIG["mixes"].rstrip("/") + "/"
     paths = {p for p, _lib in files if not p.startswith(mixes)}      # files old tools left among the mixes aren't playlists
     try:
@@ -476,7 +491,7 @@ def sync_playlists(files):
             owner = None
         want[path] = owner or "admin"
     have = {r["path"]: dict(r) for r in q("SELECT * FROM playlist WHERE path != ''")}
-    for path in [p for p in have if p not in want]:
+    for path in [p for p in have if p not in want and not any(core.within(p, r) for r in away)]:
         x("DELETE FROM plsong WHERE pid=?", (have[path]["id"],))
         x("DELETE FROM playlist WHERE id=?", (have[path]["id"],))
     for path, owner in want.items():
