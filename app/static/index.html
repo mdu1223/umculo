@@ -3529,9 +3529,13 @@ async function reportProblem() {               // (4.5.6) what the player did la
   catch (e) { toast("Couldn't send it: " + e.message); }
 }
 const srcKind = it => !it ? "-" : it.mix_url ? (it._dl ? "mix (download)" : it._inLib ? "mix (library)" : "mix (stream)") : it.nd_id ? "library" : "internet";
+function carryOn(p, it) {                       // the same one again, from where the connection dropped
+  const t = p._seekTo ?? p.currentTime; p._held = false; p._seekTo = t > 1 ? t : null;
+  p.src = srcFor(it) + (srcFor(it).includes("?") ? "&" : "?") + "v=" + Date.now(); p.play().catch(() => {}); setPP(false);
+}
 function bindPlayer(it, startAt) {
   const p = $("#player"); let lastT = 0, lastSave = 0, resumed = !startAt;
-  p._item = it; p._boundAt = Date.now(); p._heard = false; pnote("start", `${srcKind(it)} "${it.title}"`);
+  p._item = it; p._boundAt = Date.now(); p._heard = p._held = false; it._lost = 0; clearTimeout(p._mend); p._mend = 0; pnote("start", `${srcKind(it)} "${it.title}"`);
   if (!p._fading) try { p.volume = vol(p); } catch (e) {} loadLevels();
   playedFor = it; it._played = 0;
   p.onloadedmetadata = () => { setTimeout(renderMarks, 0);
@@ -3546,7 +3550,7 @@ function bindPlayer(it, startAt) {
       else if (Math.abs(d / it.duration - 1) > 0.1) plog("length", `${srcKind(it)} "${it.title}" the player says ${hms(d)}, the mix is ${hms(it.duration)}`);
     }
   };
-  p.onplaying = () => { p._byBrowser = false; if (!p._heard) { p._heard = true; const secs = (Date.now() - p._boundAt) / 1000;   // (4.5.6) the first sound
+  p.onplaying = () => { p._byBrowser = p._held = false; if (!p._heard) { p._heard = true; const secs = (Date.now() - p._boundAt) / 1000;   // (4.5.6) the first sound
       pnote("first sound", `${srcKind(it)} "${it.title}" after ${secs.toFixed(1)} s`);
       if (secs > 4 && secs < 120 && !document.hidden) plog("slow start", `${srcKind(it)} "${it.title}" first sound after ${secs.toFixed(1)} s, video ${videoOn ? (vidShowing(it) ? "showing" : "on, not showing yet") : "off"}`); }
     errRun = 0; vidSync(); partyPush(); $("#mini-s").textContent = it.artist + (it.q ? " · " + it.q.quality : ""); setPP(false); if (npOpen()) renderPlayer();
@@ -3559,7 +3563,8 @@ function bindPlayer(it, startAt) {
     p._stallT = setTimeout(() => { if (!p.paused && p.readyState < 3 && p._item === it) plog("stall", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, ready ${p.readyState}, network ${p.networkState}`); }, 8000); };
   p.onpause = () => { p._byBrowser = !p._userPause && !p.ended && !sleepAt && !sleepEnd;   // (4.7.2) the app resumes only these
     if (p._byBrowser) plog("paused by the browser", `${srcKind(it)} "${it.title}" at ${Math.round(p.currentTime)} s, video ${vidEl.paused ? "paused" : "playing"}`);
-    p._userPause = false; vidSync(); partyPush(); setPP(true); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } };
+    if (!p.error) p._held = true;                  // (a browser also pauses a player whose connection dropped: not that one)
+    p._userPause = false; vidSync(); partyPush(); setPP(!p._mend); saveQueue(); if (p.duration >= LONG) { store.set(posKey(it), p.currentTime); contSave(it, p.currentTime, p.duration); } };
   p.onended = () => { if (p._endedFor === it) return; p._endedFor = it;   // (4.6.3) once per song: the event, or the check below
     if (isLong(it) && it.duration > 0 && p.currentTime < it.duration * 0.9)     // (4.5.6) "finished" far too soon
       plog("ended early", `${srcKind(it)} "${it.title}" at ${hms(p.currentTime)} of ${hms(it.duration)} (the player's length ${hms(p.duration) || "?"})`);
@@ -3573,6 +3578,18 @@ function bindPlayer(it, startAt) {
   p._endTimer && clearInterval(p._endTimer); p._endTimer = setInterval(() => { if (p._item !== it) return clearInterval(p._endTimer);
     if (p._endedFor !== it && atEnd()) setTimeout(endCheck, 900); }, 1000);
   p.onerror = () => { if (!p.src || p.src === location.href) return;
+    // the connection dropped in the middle of it (28 Dec, twice, library mixes on a computer): the same one carries on from
+    // there, not the next one. Paused by the listener, it stays paused; the play button carries it on (carryOn).
+    if (p._heard && p._item === it && (p.error?.code === 2 || it._lost)) {
+      const t = p._seekTo ?? p.currentTime; if (Math.abs(t - (it._lostAt || 0)) > 30) it._lost = 0;     // it played on since: a new drop
+      it._lostAt = t;
+      if (p._held) { it._lost = 1; plog("connection lost, paused", `${srcKind(it)} "${it.title}" at ${Math.round(t)} s`); return; }
+      const w = [1000, 3000, 8000, 15000, 30000][it._lost || 0];
+      if (w) { it._lost = (it._lost || 0) + 1; plog("connection lost, trying again", `${srcKind(it)} "${it.title}" at ${Math.round(t)} s (try ${it._lost})`);
+        $("#mini-s").textContent = "Connection lost, trying again… " + it.artist; setPP(false); p._userPause = false;
+        clearTimeout(p._mend); p._mend = setTimeout(() => { p._mend = 0; if (pq[pi] !== it || p._item !== it) return;
+          if (p._userPause) { p._userPause = false; p._held = true; return setPP(true); } carryOn(p, it); }, w);
+        return; } }
     const wait = [2000, 6000, 15000][it._errAgain || 0];   // a mix from the site: the site refuses a link now and then, at
     if (it.mix_url && !it._dl && wait && p._item === it) {   // times for 10-20 s (nightly 10 Dec): the same mix again, a bit
       it._errAgain = (it._errAgain || 0) + 1; plog("error, trying again", `${srcKind(it)} "${it.title}" code ${p.error?.code || "?"} (try ${it._errAgain + 1})`);   // later each time,
@@ -3603,7 +3620,7 @@ function bindPlayer(it, startAt) {
       artwork: (it.cover_big || it.cover) ? [{src: new URL(it.cover_big || it.cover, location.href).href, sizes: "512x512"}] : []});
     const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) {} };
     it._lockSongs = undefined;                     // played again: the lock screen is worked out afresh (lockTick)
-    h("play", () => p.play()); h("pause", () => { p._userPause = true; p.pause(); }); h("nexttrack", () => mixJump(1)); h("previoustrack", () => mixJump(-1));
+    h("play", () => { if (p.error && p._heard) carryOn(p, it); else p.play(); }); h("pause", () => { p._userPause = true; p.pause(); }); h("nexttrack", () => mixJump(1)); h("previoustrack", () => mixJump(-1));
     h("seekto", e => { p.currentTime = e.seekTime; });
     h("seekbackward", e => { p.currentTime = Math.max(0, p.currentTime - (e.seekOffset || 15)); });
     h("seekforward", e => { p.currentTime = Math.min(p.duration || 0, p.currentTime + (e.seekOffset || 30)); });
@@ -3764,7 +3781,10 @@ async function cookMore() {                  // the queue's running out: cook mo
 function prevTrack() { if (spk) return spkDo("prev"); prevTrackHere(); }
 function prevTrackHere() { const p = $("#player"); if (p.currentTime > 4 || pi === 0) { p.currentTime = 0; } else { pi--; playAt(); } }
 function togglePlay() { if (spk) return spkDo(spkState?.playing ? "pause" : "resume"); togglePlayHere(); }
-function togglePlayHere() { const p = $("#player"); if (!p.src && pq[pi]) return playAt(); if (p.paused) p.play().catch(() => {}); else { p._userPause = true; p.pause(); } }
+function togglePlayHere() { const p = $("#player"); if (!p.src && pq[pi]) return playAt();
+  if (p._mend) { p._userPause = !p._userPause; return setPP(p._userPause); }        // waiting for the connection: play or not once it's back
+  if (p.error && p._heard && p._item && p._item === pq[pi]) return carryOn(p, p._item);
+  if (p.paused) p.play().catch(() => {}); else { p._userPause = true; p.pause(); } }
 function toggleShuffle() {
   shuffleOn = !shuffleOn; store.set("umc_shuffle", shuffleOn);
   const head = pq.slice(0, pi + 1), rest = pq.slice(pi + 1);
