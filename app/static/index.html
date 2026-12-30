@@ -3289,8 +3289,7 @@ let npView = "next", lyrCache = {}, lyrAt = -1, playedFor = null;
 function reportListen() {                    // a play counts after half the song or four minutes, like everywhere else
   const it = playedFor; playedFor = null;
   if (!it || !(it._played > 0)) return;
-  if (it.mix_url) return;
-  const body = it.nd_id ? {kind: "lib", id: it.nd_id} : {kind: "dz", id: it.deezer_id, title: it.title, artist: it.artist, album: it.album || ""};
+  const body = it.nd_id ? {kind: "lib", id: it.nd_id} : it.mix_url ? {kind: "mix", url: it.mix_url, title: it.title} : {kind: "dz", id: it.deezer_id, title: it.title, artist: it.artist, album: it.album || ""};
   body.played = it._played; body.duration = it.duration || $("#player").duration || 0; it._played = 0;
   fetch("/api/listen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), keepalive: true}).catch(() => {});
 }
@@ -5209,17 +5208,17 @@ async function openLibAlbum(id) {
   setPanel(`<div class="grab"></div><div class="rhead" style="--c:#555">${a.cover ? `<img src="${cover(a.cover)}" alt="" style="width:96px;height:96px;border-radius:12px;object-fit:cover" onerror="this.remove()">` : ""}<div class="meta">
       <div class="t" style="font-size:19px;white-space:normal">${esc(a.name)}</div><div class="s link" onclick="openLibArtist('${a.artist_id}')">${esc(a.artist)} ›</div>
       <div class="muted">${a.show ? "" : (a.year || "") + (a.year ? " · " : "")}${a.show ? plural(a.tracks.length, "mix") : plural(a.tracks.length, "song")} · ${gbs(a.size)}</div>
-      ${a.show && a.unplayed ? `<div class="unp-line"><span class="undot"></span>${a.unplayed} not played yet</div>` : ""}</div>
+      ${a.unplayed ? `<div class="unp-line"><span class="undot"></span>${a.unplayed} not played yet</div>` : ""}</div>
       <button class="icon" onclick="closeSheet()">✕</button></div>
     <div class="chips" style="margin:10px 0">${tierChips(q)}</div>
     <div class="chips"><button class="btn small" onclick="playList(LISTS.libalbum, 0)">▶ Play</button>${offBtn("al-" + a.id, a.name, "libalbum", true)}
       ${me?.user?.is_admin && me.house === "separate" && a.folder ? `<button class="btn small ghost" onclick="shareSheet('album', ${esc(JSON.stringify(a.folder))}, ${esc(JSON.stringify(a.name))})">Share${a.shared_with.length ? " (" + a.shared_with.length + ")" : ""}</button>` : ""}
       ${canDelete() ? `<button class="btn small ghost" onclick="libDelete('album','${a.id}',${esc(JSON.stringify(a.name))})">Delete album</button>` : ""}
-      ${a.show && a.unplayed ? `<button class="btn small ghost" onclick="showPlayed('${a.id}', this)">Mark all as played</button>` : ""}</div>
+      ${a.unplayed ? `<button class="btn small ghost" onclick="showPlayed('${a.id}', this)">Mark all as played</button>` : ""}</div>
     <div class="muted" style="margin:8px 4px">${a.show ? "Newest first. " : ""}${canDelete() ? "Swipe a song left to delete it." : ""}</div>
     <div class="box">${items.map((t, i) => `<div class="sw" data-key="${t.id}"><div class="sw-act">${canDelete() ? `<button class="sa del" onclick="libDelete('song','${t.id}',${esc(JSON.stringify(t.title))})">Delete</button>` : ""}</div>
-      <div class="sw-front trk rowline" data-sid="${t.id}"><span class="tno">${a.show ? i + 1 : t.track || i + 1}</span><div class="meta" onclick="playList(LISTS.libalbum, ${i}, {id: 'al-${a.id}', name: ${esc(JSON.stringify(a.name))}})"><b>${a.show ? mixMark(t) : ""}${esc(t.title)}</b>
-        ${a.show && mixDay(t) ? `<div class="mixday">${mixDay(t)}</div>` : ""}<div class="muted">${t.artist !== a.artist ? esc(t.artist) + " · " : ""}${mmss(t.duration)}${t.plays ? " · " + plural(t.plays, "play") : ""}</div></div>
+      <div class="sw-front trk rowline" data-sid="${t.id}"><span class="tno">${a.show ? i + 1 : t.track || i + 1}</span><div class="meta" onclick="playList(LISTS.libalbum, ${i}, {id: 'al-${a.id}', name: ${esc(JSON.stringify(a.name))}})"><b>${mixMark(t)}${esc(t.title)}</b>
+        ${mixDay(t) ? `<div class="mixday">${mixDay(t)}</div>` : ""}<div class="muted">${t.artist !== a.artist ? esc(t.artist) + " · " : ""}${mmss(t.duration)}${t.plays ? " · " + plural(t.plays, "play") : ""}</div></div>
         <span class="q ${t.tier}">${esc(t.quality)}</span>${heart({...t, nd_id: t.id})}${canDelete() ? `<button class="icon more" onclick="swToggle(this)">⋯</button>` : ""}</div></div>`).join("")}</div>`);
   markPlaying();
 }

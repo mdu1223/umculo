@@ -39,7 +39,9 @@ core.server = types.SimpleNamespace(db=types.SimpleNamespace(q=q), lib_sql=lambd
 core.links = types.SimpleNamespace(FINDS={"1": {"file": M + "a.m4a", "entry": {"date": "2026-12-02"}}, "2": {"file": M + "z", "entry": None}})
 core.video = types.SimpleNamespace(SRC={M + "b.m4a": {"page": YT + "bbbbbbbbbbb"}, M + "d.m4a": {"page": YT + "ddddddddddd"}, M + "e.m4a": {"page": YT + "eeeeeeeeeee"}})
 core.mixfeed = types.SimpleNamespace(DETAILS={"yt:bbbbbbbbbbb": {"date": 1793454080}}, ts_of=lambda i: i)
-core.mixget = types.SimpleNamespace(busy=lambda: False)
+import mixget
+REAL_PAUSE = mixget.PAUSE
+core.mixget = types.SimpleNamespace(busy=lambda: False, PAUSE=REAL_PAUSE)
 
 v = md.view("boss")
 check({k: x["out"] for k, x in v.items()} == {"finder": "2026-12-02", "details": "2026-10-31", "tag": "2026-10-11", "page": "", "page2": "", "none": ""},
@@ -64,6 +66,16 @@ md.DATES.clear(); md.known(M + "a.m4a"); asked.clear()
 md.lookup = lambda p: (asked.append(p), (_ for _ in ()).throw(RuntimeError("Sign in to confirm you're not a bot")))[0]
 md.fill(gap=0)
 check(len(asked) == 1 and YT + "ddddddddddd" not in md.DATES, "a bot check ends the round, and the mix is asked again next time")
+md.DATES.clear(); md.known(M + "a.m4a"); asked.clear()
+def private(p):
+    asked.append(p)
+    if "ddd" in p: raise RuntimeError("Private video. Sign in if you've been granted access to this video")
+    return "2026-12-01"
+md.lookup = private
+md.fill(gap=0)
+check(len(asked) == 2 and md.view("boss")["page2"]["out"] == "2026-12-01", f"a private mix doesn't stop the ones after it: {asked}")
+asked.clear(); md.fill(gap=0)
+check(asked == [], "and isn't asked again every hour")
 core.mixget.busy = lambda: True; asked.clear(); md.fill(gap=0)
 check(asked == [], "a download goes first")
 check(os.path.exists(md.path()), "kept on disk")

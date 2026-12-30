@@ -134,7 +134,7 @@ def fill(limit=ROUND, gap=GAP):
             d = lookup(page)
         except Exception as ex:  # noqa: BLE001
             core.log("mix dates: no date for", page, str(ex)[:100])
-            if re.search(r"not a bot|429|sign in", str(ex), re.I):
+            if core.mixget.PAUSE.search(str(ex)):
                 break                                  # the site wants a pause: next round
             d = ""
         with LOCK:

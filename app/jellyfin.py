@@ -124,8 +124,8 @@ def song_dto(r, a):
          "RunTimeTicks": int((r["duration"] or 0) * TICKS), "Album": r["album"], "AlbumId": r["album_id"], "ParentId": r["album_id"],
          "AlbumArtist": r["albumartist"], "AlbumArtists": [{"Name": r["albumartist"], "Id": aaid}],
          "Artists": [db().primary(r["artist"])] if r["artist"] else [], "ArtistItems": [{"Name": db().primary(r["artist"]), "Id": aid}],
-         "IndexNumber": r["track"] or None, "ParentIndexNumber": r["disc"] or 1, "ProductionYear": r["year"] or None,
-         "PremiereDate": f"{r['year']}-01-01T00:00:00.0000000Z" if r["year"] else None,
+         "IndexNumber": r["track"] or None, "ParentIndexNumber": r["disc"] or 1, "ProductionYear": srv().year(r["year"]),
+         "PremiereDate": f"{srv().year(r['year'])}-01-01T00:00:00.0000000Z" if r["year"] else None,
          "Genres": srv().genres(r["genre"]), "GenreItems": [{"Name": g, "Id": db().h("genre", g.lower())} for g in srv().genres(r["genre"])],
          "ImageTags": {"Primary": r["album_id"]}, "AlbumPrimaryImageTag": r["album_id"], "ImageBlurHashes": {},
          "BackdropImageTags": [], "LocationType": "FileSystem", "Container": r["suffix"], "DateCreated": iso(r["created"]),
@@ -150,7 +150,7 @@ def album_dto(r, a):
          "AlbumArtist": r["artist"], "AlbumArtists": [{"Name": r["artist"], "Id": r["artist_id"]}],
          "Artists": [r["artist"]], "ArtistItems": [{"Name": r["artist"], "Id": r["artist_id"]}], "ParentId": r["artist_id"],
          "ChildCount": r["songs"], "SongCount": r["songs"], "RunTimeTicks": int((r["duration"] or 0) * TICKS),
-         "ProductionYear": r["year"] or None, "PremiereDate": f"{r['year']}-01-01T00:00:00.0000000Z" if r["year"] else None,
+         "ProductionYear": srv().year(r["year"]), "PremiereDate": f"{srv().year(r['year'])}-01-01T00:00:00.0000000Z" if r["year"] else None,
          "Genres": srv().genres(r["genre"]), "ImageTags": {"Primary": r["id"]}, "ImageBlurHashes": {}, "BackdropImageTags": [],
          "DateCreated": iso(r["created"]), "LocationType": "FileSystem", "UserData": user_data(a, r["id"]), "CanDownload": True}
     return {k: v for k, v in d.items() if v is not None}
@@ -516,7 +516,7 @@ def route(h, method, lp, path, qs, body, u, send, none, info):
     if lp.endswith("/items/filters") or lp.endswith("/items/filters2"):
         g = genre_list(u)
         return send({"Genres": [{"Name": x["Name"], "Id": x["Id"]} for x in g], "Tags": [], "OfficialRatings": [],
-                     "Years": sorted({r["year"] for r in db().q(f"SELECT DISTINCT year FROM album WHERE {srv().lib_sql(u)} AND year > 0")})})
+                     "Years": sorted({srv().year(r["year"]) for r in db().q(f"SELECT DISTINCT year FROM album WHERE {srv().lib_sql(u)} AND year > 0")})})
     # favourites and plays
     for key, star in (("favoriteitems", True), ("userfavoriteitems", True)):
         if key in lparts:
