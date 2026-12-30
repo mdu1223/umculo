@@ -13,7 +13,9 @@ SEEN = []                                      # (when, event, time, paused, ext
 PAGE = """<!doctype html><html><head><meta name=viewport content="width=device-width"></head><body><h2>test %(name)s</h2><audio id="player"></audio><script>
 const NAME = "%(name)s", P = "http://localhost:%(probe)d/p?", p = document.getElementById("player");
 const say = (e, x) => fetch(P + new URLSearchParams({n: NAME, e, t: p.currentTime, paused: p.paused, d: p.duration, x: x || ""}), {mode: "no-cors"}).catch(() => {});
-window.plog = (a, b) => say("note", a + ": " + b);
+let held = false;
+window.plog = (a, b) => { say("note", a + ": " + b);
+  if (NAME === "held" && !held) { held = true; p.pause(); setTimeout(() => { say("again"); p.play(); }, 45000); } };   // paused while it's being mended
 let last = 0, off = {}, k = 0;
 for (const e of ["loadedmetadata", "play", "playing", "waiting", "pause", "ended", "error"]) p.addEventListener(e, () => say(e, e === "error" && p.error ? p.error.message : ""));
 p.addEventListener("timeupdate", () => { if (Date.now() - last > 900) { last = Date.now(); say("time"); } });
@@ -23,7 +25,7 @@ say("page", document.compatMode + " shell=" + !!window.__umcShell + " app=" + ((
 const go = u => { p.src = u; p.play(); };
 if (window.__umcShell) go("/api/ndstream/keep");
 else if (NAME === "drop") go("/drop.wav");
-else if (NAME === "early") go("/drop.wav");
+else if (NAME === "early" || NAME === "held") go("/drop.wav");
 else if (NAME === "none") go("/none.wav");
 else if (NAME === "paused") { go("/drop.wav"); setTimeout(() => p.pause(), 6000); setTimeout(() => p.play(), 32000); }
 else if (NAME === "dies") { if (localStorage.q) { p.src = "/song.wav"; p.addEventListener("loadedmetadata", () => { p.currentTime = 1; }, {once: true}); } else { localStorage.q = 1; go("/song.wav"); } }
@@ -40,8 +42,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/p":
             q = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.split("?", 1)[1], keep_blank_values=True).items()}
             t = float(q["t"]) if q["t"] not in ("NaN", "Infinity") else 0
-            if S["name"] == q["n"] and q["n"] in ("drop", "paused") and not S["cut"] and t > S["cut_at"]:   # the song is under way: now
-                S.update(cut=True, down_until=time.time() + (45 if q["n"] == "drop" else 15))   # (15 s Apple's player mends itself)
+            if S["name"] == q["n"] and q["n"] in ("drop", "paused", "held") and not S["cut"] and t > S["cut_at"]:   # the song is under way: now
+                S.update(cut=True, down_until=time.time() + {"drop": 45, "held": 70}.get(q["n"], 15))   # (15 s Apple's player mends itself)
             SEEN.append((time.time(), q["n"], q["e"], t, q["paused"] == "true", q.get("x", "")))
             return self.answer(b"ok", "text/plain")
         if path == "/":
@@ -70,7 +72,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(206 if r else 200)
         if r: self.send_header("Content-Range", f"bytes {a}-{b}/{len(WAV)}")
         self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Type", "audio/wav"); self.send_header("Content-Length", str(b - a + 1)); self.end_headers()
-        slow = S["name"] in ("drop", "early", "paused")            # these at the pace of a phone's connection
+        slow = S["name"] in ("drop", "early", "paused", "held")            # these at the pace of a phone's connection
         t0, sent, bps = time.time(), 0, RATE * 2
         try:
             while a + sent <= b:
@@ -148,6 +150,16 @@ check("error" not in names(ev) and max(times(ev) or [0]) > 5, f"broken in the so
 
 ev = run("paused", 150, cut_at=4, until=lambda: max(times(SEEN) or [0]) > 30)
 check(S["cut"] and "error" not in names(ev) and max(times(ev) or [0]) > 30, f"broken off while paused: play carries on ({max(times(ev) or [0]):.0f} s)")
+
+# (nightly 12-24) you pause while it's being mended and the next try fails too: the page was told "error", skipped to the
+# next song and played it, though you had paused
+ev = run("held", 240, until=lambda: "again" in names(SEEN) and max(times(SEEN) or [0]) > 30)
+nn = names(ev)
+check("again" in nn and "error" not in nn, "paused while the connection is being mended: the page isn't told it failed (it would skip and play the next song)")
+quiet = nn[nn.index("pause"):nn.index("again")] if "pause" in nn and "again" in nn else ["?"]
+check(not {"play", "playing", "?"} & set(quiet), "it stays paused")
+tt = times(ev)
+check(max(tt or [0]) > 30 and all(b > a - 3 for a, b in zip(tt, tt[1:])), f"and pressing play carries on where it was ({max(tt or [0]):.0f} s)")
 
 ev = run("none", 40, until=lambda: "error" in names(SEEN))
 check("error" in names(ev), "a song that isn't there: the page is told, so it can go on")
